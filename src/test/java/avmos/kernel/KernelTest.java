@@ -8,6 +8,7 @@ import avmos.memory.PhysicalMemory;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -46,9 +47,9 @@ class KernelTest {
 
         assertEquals(List.of(
                 "[p1] r1 = 1",
-                "[p1] exited after 3 clock cycles",
+                "[p1] exited after 3 clock cycles, 0 context switches, 0 page faults",
                 "[p2] r1 = 2",
-                "[p2] exited after 3 clock cycles"), console.lines());
+                "[p2] exited after 3 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -62,11 +63,11 @@ class KernelTest {
                 "[p1] r8 = 1",
                 "[p1] r9 = 16",
                 "[p1] r10 = 8208",
-                "[p1] exited after 4 clock cycles",
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults",
                 "[p2] r8 = 2",
                 "[p2] r9 = 16",
                 "[p2] r10 = 8208",
-                "[p2] exited after 4 clock cycles"), console.lines());
+                "[p2] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -93,8 +94,8 @@ class KernelTest {
         assertEquals(List.of(
                 "[p1] fault at eip=0x0009: unknown opcode 0",
                 "[p1] r1=1 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=9 r10=8201 eip=0x0009 sf=0 zf=0",
-                "[p1] terminated after 1 clock cycles",
-                "[p2] exited after 1 clock cycles"), console.lines());
+                "[p1] terminated after 1 clock cycles, 0 context switches, 0 page faults",
+                "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -105,9 +106,9 @@ class KernelTest {
         assertEquals(List.of(
                 "[p1] fault at eip=0x0009: invalid memory access at address -1",
                 "[p1] r1=-1 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=18 r10=8210 eip=0x0009 sf=0 zf=0",
-                "[p1] terminated after 1 clock cycles",
+                "[p1] terminated after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p2] r1 = 5",
-                "[p2] exited after 3 clock cycles"), console.lines());
+                "[p2] exited after 3 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -120,9 +121,9 @@ class KernelTest {
         assertEquals(List.of(
                 "[p1] fault at eip=0x0009: invalid memory access at address 8210",
                 "[p1] r1=8210 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=18 r10=8210 eip=0x0009 sf=0 zf=0",
-                "[p1] terminated after 1 clock cycles",
+                "[p1] terminated after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p2] r8 = 2",
-                "[p2] exited after 2 clock cycles"), console.lines());
+                "[p2] exited after 2 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -134,7 +135,7 @@ class KernelTest {
         assertEquals(List.of(
                 "avmOS: big does not fit in memory (needs 8201 bytes: 9 code + 4096 data + 4096 stack; "
                         + "free: 8200 bytes, largest block: 8200 bytes)",
-                "[p2] exited after 1 clock cycles"), console.lines());
+                "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -148,8 +149,8 @@ class KernelTest {
         assertEquals(List.of(
                 "avmOS: big does not fit in memory (needs 12192 bytes: 4000 code + 4096 data + 4096 stack; "
                         + "free: 11807 bytes, largest block: 11807 bytes)",
-                "[p1] exited after 1 clock cycles",
-                "[p3] exited after 1 clock cycles"), console.lines()); // p3 keeps its place: pid = position
+                "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
+                "[p3] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines()); // p3 keeps its place: pid = position
         assertEquals(0, kernel.processCount());
         assertEquals(20000, kernel.freeMemoryBytes());
     }
@@ -169,13 +170,14 @@ class KernelTest {
         run(MEMORY, 0, true, program("a", "27"), program("b", "27"));
 
         assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
                 "[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)",
                 "[p2] loaded at 8193..16386 (1 code + 4096 data + 4096 stack)",
                 "memory: free 16386..65536 (49150 bytes)",
-                "[p1] exited after 1 clock cycles",
+                "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p1] memory freed 0..8193",
                 "memory: free 0..8193 (8193 bytes), 16386..65536 (49150 bytes)",
-                "[p2] exited after 1 clock cycles",
+                "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p2] memory freed 8193..16386",
                 "memory: free 0..65536 (65536 bytes)"), console.lines());
     }
@@ -185,9 +187,10 @@ class KernelTest {
         run(8193, 0, true, program("a", "27"));
 
         assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
                 "[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)",
                 "memory: no free memory",
-                "[p1] exited after 1 clock cycles",
+                "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p1] memory freed 0..8193",
                 "memory: free 0..8193 (8193 bytes)"), console.lines());
     }
@@ -222,7 +225,7 @@ class KernelTest {
         assertEquals(List.of(
                 "[p1] [8217] = 0",
                 "[p1] [29] = 0",
-                "[p1] exited after 5 clock cycles"), console.lines());
+                "[p1] exited after 5 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test
@@ -241,7 +244,7 @@ class KernelTest {
                 program("b", "1 r1", "27"));
 
         assertEquals(List.of(
-                "[p1] exited after 2 clock cycles",
+                "[p1] exited after 2 clock cycles, 0 context switches, 0 page faults",
                 "avmOS: stopped after 3 clock cycles (--max-cycles)"), console.lines());
     }
 
@@ -254,6 +257,118 @@ class KernelTest {
         assertEquals(MEMORY - 8208, kernel.freeMemoryBytes());
     }
 
+    // --- scheduling ---
+
+    /** A program that prints r8 (its pid) {@code prints} times and then exits. */
+    private static Program printer(String name, int prints) {
+        List<String> lines = new ArrayList<>(Collections.nCopies(prints, "11 r8"));
+        lines.add("27");
+        return Assembler.assemble(name, lines);
+    }
+
+    private static List<String> prints(int pid, int count) {
+        return Collections.nCopies(count, "[p" + pid + "] r8 = " + pid);
+    }
+
+    @Test
+    void processesTakeTurnsOfTenCycles() {
+        run(printer("a", 15), printer("b", 15));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 10)); // quantum used and p2 is waiting: switch
+        expected.addAll(prints(2, 10)); // quantum used and p1 is waiting: switch
+        expected.addAll(prints(1, 5));
+        expected.add("[p1] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(prints(2, 5));
+        expected.add("[p2] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatIsAloneIsNeverSwitchedOut() {
+        // 36 clock cycles are almost 4 quanta, but nobody else wants the CPU
+        run(printer("a", 35));
+
+        assertEquals(36, console.lines().size());
+        assertEquals("[p1] exited after 36 clock cycles, 0 context switches, 0 page faults", console.lines().get(35));
+    }
+
+    @Test
+    void processesRotateInLoadOrderAndAShortOneLeavesTheRotation() {
+        run(printer("a", 25), printer("b", 3), printer("c", 25));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 10)); // queue after: p2 p3 p1
+        expected.addAll(prints(2, 3));
+        expected.add("[p2] exited after 4 clock cycles, 0 context switches, 0 page faults");
+        expected.addAll(prints(3, 10)); // queue after: p1 p3
+        expected.addAll(prints(1, 10)); // queue after: p3 p1
+        expected.addAll(prints(3, 10)); // queue after: p1 p3
+        expected.addAll(prints(1, 5));
+        expected.add("[p1] exited after 26 clock cycles, 2 context switches, 0 page faults");
+        expected.addAll(prints(3, 5));
+        expected.add("[p3] exited after 26 clock cycles, 2 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatFaultsLeavesTheRotationAndTheOthersGoOn() {
+        // 12 printr and no exit: 60 bytes of code, the 13th fetch finds a zero
+        Program crasher = program("crasher", Collections.nCopies(12, "11 r8").toArray(String[]::new));
+
+        run(crasher, printer("b", 12));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 10));
+        expected.addAll(prints(2, 10));
+        expected.addAll(prints(1, 2));
+        expected.add("[p1] fault at eip=0x003c: unknown opcode 0");
+        expected.add("[p1] r1=0 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=60 r10=8252 eip=0x003c sf=0 zf=0");
+        expected.add("[p1] terminated after 12 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(prints(2, 2));
+        expected.add("[p2] exited after 13 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void theCycleLimitCountsTheCyclesOfAllProcesses() {
+        run(MEMORY, 15, false, printer("a", 20), printer("b", 20));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 10));
+        expected.addAll(prints(2, 5));
+        expected.add("avmOS: stopped after 15 clock cycles (--max-cycles)");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void theOsHaltsAtOnceWhenNoProgramCouldBeLoaded() {
+        // only the idle process would be left, and it never ends: the OS must not run it forever
+        Kernel kernel = run(8200, 0, false, program("big", "6 r1, $1", "27"));
+
+        assertEquals(List.of("avmOS: big does not fit in memory (needs 8202 bytes: 10 code + 4096 data + 4096 stack; "
+                + "free: 8200 bytes, largest block: 8200 bytes)"), console.lines());
+        assertEquals(0, kernel.processCount());
+    }
+
+    @Test
+    void theIdleProcessIsP0AndLivesInOsMemory() {
+        run(MEMORY, 0, true, program("a", "27"));
+
+        assertEquals("[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)", console.lines().get(0));
+        // it takes nothing from the memory given on the command line
+        assertEquals("[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)", console.lines().get(1));
+        assertEquals("memory: free 8193..65536 (57343 bytes)", console.lines().get(2));
+    }
+
+    @Test
+    void theIdleProgramComesWithTheOs() {
+        Program idle = Kernel.idleProgram();
+
+        assertEquals(42, idle.code().length);
+        assertEquals("idle.txt", idle.name());
+    }
+
     @Test
     void inputIsReadFromTheConsole() {
         console.withInput(21);
@@ -263,6 +378,6 @@ class KernelTest {
         assertEquals(List.of(
                 "[p1] input r1: 21",
                 "[p1] r1 = 21",
-                "[p1] exited after 3 clock cycles"), console.lines());
+                "[p1] exited after 3 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 }

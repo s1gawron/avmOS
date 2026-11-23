@@ -158,7 +158,7 @@ Every instruction takes one **clock cycle**. Some things the CPU cannot do alone
 $ avmOS 16384 $S/scott01.txt
 [p1] r2 = 3276834
 [p1] r2 = 3276869
-[p1] exited after 12 clock cycles
+[p1] exited after 12 clock cycles, 0 context switches, 0 page faults
 ```
 
 The program has 12 instructions, and it took 12 cycles.
@@ -175,7 +175,7 @@ Save this as `wrap.txt`. It adds 1 to the biggest 32-bit number:
 ```
 $ avmOS 16384 wrap.txt
 [p1] r1 = -2147483648
-[p1] exited after 4 clock cycles
+[p1] exited after 4 clock cycles, 0 context switches, 0 page faults
 ```
 
 Now save a program without `exit` as `offend.txt`. It has one line: `6 r1, $1`.
@@ -184,7 +184,7 @@ Now save a program without `exit` as `offend.txt`. It has one line: `6 r1, $1`.
 $ avmOS 16384 offend.txt
 [p1] fault at eip=0x0009: unknown opcode 0
 [p1] r1=1 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=9 r10=8201 eip=0x0009 sf=0 zf=0
-[p1] terminated after 1 clock cycles
+[p1] terminated after 1 clock cycles, 0 context switches, 0 page faults
 ```
 
 The CPU ran off the end of the code. At address 9 there is a zero.
@@ -232,7 +232,7 @@ $ avmOS 16384 $T/layout.txt
 [p1] r8 = 1
 [p1] r9 = 16
 [p1] r10 = 8208
-[p1] exited after 4 clock cycles
+[p1] exited after 4 clock cycles, 0 context switches, 0 page faults
 ```
 
 The code has 16 bytes, so the data starts at 16. The stack ends at 16 + 4096 + 4096 = 8208.
@@ -241,7 +241,7 @@ The code has 16 bytes, so the data starts at 16. The stack ends at 16 + 4096 + 4
 $ avmOS 16384 $T/segfault.txt
 [p1] fault at eip=0x0012: invalid memory access at address 8220
 [p1] r1=8220 r2=7 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=28 r10=8220 eip=0x0012 sf=0 zf=0
-[p1] terminated after 2 clock cycles
+[p1] terminated after 2 clock cycles, 0 context switches, 0 page faults
 ```
 
 The program writes to the first address after its stack. That address is in RAM, but the process does not own it.
@@ -260,7 +260,7 @@ $ avmOS 16384 $T/memory.txt
 [p1] [122] = -16777216
 [p1] [121] = 0
 [p1] [125] = 255
-[p1] exited after 17 clock cycles
+[p1] exited after 17 clock cycles, 0 context switches, 0 page faults
 ```
 
 The program stores 255 at address 121 and copies it to address 125. The line `[122] = -16777216` reads four bytes, from address 122 to 125. They are `00 00 00 ff`. The first byte is the smallest one, so the `ff` is the biggest byte of the number: `0xff000000`. As a signed 32-bit number, that is −16777216.
@@ -319,12 +319,12 @@ $ avmOS 16384 $S/scott05.txt
 [p1] r1 = 244
 [p1] r1 = 244
 [p1] r1 = 244
-[p1] exited after 30 clock cycles
+[p1] exited after 30 clock cycles, 0 context switches, 0 page faults
 ```
 
 Each `r1 = 244` comes after a jump that skips an `exit`: `jmp`, `jlt`, `jgt` and `je`.
 
-`idle-n.txt` counts to 100. It prints `[p1] r1 = 20` 100 times, then `[p1] exited after 604 clock cycles`.
+`idle-n.txt` counts to 100. It prints `[p1] r1 = 20` 100 times, then `[p1] exited after 604 clock cycles, 0 context switches, 0 page faults`.
 
 Now save this as `middle.txt`:
 
@@ -336,7 +336,7 @@ Now save this as `middle.txt`:
 
 ```
 $ avmOS 16384 middle.txt
-[p1] exited after 3 clock cycles
+[p1] exited after 3 clock cycles, 0 context switches, 0 page faults
 ```
 
 The `jmp` goes 5 bytes into the next instruction. There, the constant `27` is read as an opcode. The opcode 27 is `exit`.
@@ -390,7 +390,7 @@ $ avmOS 16384 $T/recursion.txt
 [p1] r1 = 1
 [p1] r1 = 2
 [p1] r1 = 3
-[p1] exited after 41 clock cycles
+[p1] exited after 41 clock cycles, 0 context switches, 0 page faults
 ```
 
 `overflow.txt` calls itself forever:
@@ -399,7 +399,7 @@ $ avmOS 16384 $T/recursion.txt
 $ avmOS 16384 $T/overflow.txt
 [p1] fault at eip=0x0009: stack overflow
 [p1] r1=0 r2=-14 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=14 r10=4110 eip=0x0009 sf=0 zf=0
-[p1] terminated after 2049 clock cycles
+[p1] terminated after 2049 clock cycles, 0 context switches, 0 page faults
 ```
 
 The stack has 1024 words. The 1024 calls work, and each takes 2 instructions. The `movi` of the 1025th round runs, and then its `call` faults. That makes 2049 cycles. `r10 = 4110` is the bottom of the stack.
@@ -410,7 +410,7 @@ The stack has 1024 words. The 1024 calls work, and each takes 2 instructions. Th
 $ avmOS 16384 $T/underflow.txt
 [p1] fault at eip=0x0000: stack underflow
 [p1] r1=0 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=1 r10=8193 eip=0x0000 sf=0 zf=0
-[p1] terminated after 0 clock cycles
+[p1] terminated after 0 clock cycles, 0 context switches, 0 page faults
 ```
 
 ### In real computers

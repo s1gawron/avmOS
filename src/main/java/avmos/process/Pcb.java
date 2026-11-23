@@ -15,6 +15,7 @@ public final class Pcb {
     private final MemoryBlock memory;
     private ProcessState state = ProcessState.READY;
     private long cycles;
+    private long contextSwitches;
 
     /**
      * @param name   the program this process runs
@@ -58,5 +59,19 @@ public final class Pcb {
 
     public void countCycle() {
         cycles++;
+    }
+
+    /** How many times the OS took the CPU away from this process and gave it to another one. */
+    public long contextSwitches() {
+        return contextSwitches;
+    }
+
+    public void countContextSwitch() {
+        contextSwitches++;
+    }
+
+    /** Page faults of this process. Memory is not paged yet, so there are none. */
+    public long pageFaults() {
+        return 0;
     }
 }

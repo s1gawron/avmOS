@@ -98,4 +98,4 @@
 [p1] r1 = 20
 [p1] r1 = 20
 [p1] r1 = 20
-[p1] exited after 604 clock cycles
+[p1] exited after 604 clock cycles, 0 context switches, 0 page faults

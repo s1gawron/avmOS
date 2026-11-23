@@ -51,18 +51,30 @@ class GoldenOutputTest {
         assertGolden(SAMPLES, "idle", 12);
     }
 
-    @Test
-    void twoProgramsShareTheMemoryAndTheMemoryMapShowsIt() throws IOException {
-        List<Path> sources = List.of(SAMPLES.resolve("scott01.txt"), SAMPLES.resolve("scott02.txt"));
+    /** Runs several sample programs together in 64 KB of memory. */
+    private static void assertGoldenRun(String expected, boolean memoryMap, String... samples) throws IOException {
+        List<Path> sources = new ArrayList<>();
         List<Program> programs = new ArrayList<>();
-        for (Path source : sources) {
+        for (String sample : samples) {
+            Path source = SAMPLES.resolve(sample + ".txt");
+            sources.add(source);
             programs.add(Assembler.assemble(source.getFileName().toString(), Files.readAllLines(source)));
         }
         FakeConsole console = new FakeConsole();
 
-        new Kernel(new BootConfig(65536, sources, false, 0, true), console).run(programs);
+        new Kernel(new BootConfig(65536, sources, false, 0, memoryMap), console).run(programs);
 
-        assertEquals(Files.readString(EXPECTED.resolve("memory-map.out")), console.output());
+        assertEquals(Files.readString(EXPECTED.resolve(expected + ".out")), console.output());
+    }
+
+    @Test
+    void twoProgramsShareTheMemoryAndTheMemoryMapShowsIt() throws IOException {
+        assertGoldenRun("memory-map", true, "scott01", "scott02");
+    }
+
+    @Test
+    void twoProgramsTakeTurnsOfTenCycles() throws IOException {
+        assertGoldenRun("round-robin", false, "scott01", "scott06");
     }
 
     @ParameterizedTest

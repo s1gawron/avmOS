@@ -47,6 +47,16 @@ class ProcessTableTest {
     }
 
     @Test
+    void aPcbCountsContextSwitchesAndHasNoPageFaultsYet() {
+        Pcb pcb = pcb(1);
+
+        pcb.countContextSwitch();
+
+        assertEquals(1, pcb.contextSwitches());
+        assertEquals(0, pcb.pageFaults());
+    }
+
+    @Test
     void findsAProcessByPid() {
         Pcb second = pcb(2);
         table.add(pcb(1));

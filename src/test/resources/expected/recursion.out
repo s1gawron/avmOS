@@ -4,4 +4,4 @@
 [p1] r1 = 1
 [p1] r1 = 2
 [p1] r1 = 3
-[p1] exited after 41 clock cycles
+[p1] exited after 41 clock cycles, 0 context switches, 0 page faults
