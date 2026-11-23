@@ -105,7 +105,7 @@ public final class Cpu {
             case JGT -> jump(ctx, ctx.get(operands[0]), !ctx.sf() && !ctx.zf());
             case JE -> jump(ctx, ctx.get(operands[0]), ctx.zf());
             case SETPRIORITY -> {
-                // The scheduler does not use priorities yet.
+                return new Trap.SetPriority(ctx.get(operands[0]));
             }
             case EXIT -> {
                 return new Trap.Exit();

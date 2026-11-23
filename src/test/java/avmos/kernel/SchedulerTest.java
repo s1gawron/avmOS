@@ -56,6 +56,63 @@ class SchedulerTest {
         assertSame(first, scheduler.next());
     }
 
+    private Pcb pcb(int pid, int priority) {
+        Pcb process = pcb(pid);
+        process.setPriority(priority);
+        return process;
+    }
+
+    @Test
+    void theHighestPriorityGoesFirstWhateverTheOrderOfArrival() {
+        Pcb low = pcb(1, 3);
+        Pcb normal = pcb(2, 8);
+        Pcb high = pcb(3, 20);
+        scheduler.add(low);
+        scheduler.add(normal);
+        scheduler.add(high);
+
+        assertSame(high, scheduler.next());
+        assertSame(normal, scheduler.next());
+        assertSame(low, scheduler.next());
+    }
+
+    @Test
+    void processesWithTheSamePriorityTakeTurns() {
+        Pcb first = pcb(1, 8);
+        Pcb second = pcb(2, 8);
+        Pcb low = pcb(3, 2);
+        scheduler.add(low);
+        scheduler.add(first);
+        scheduler.add(second);
+
+        scheduler.add(scheduler.next()); // first used its quantum
+
+        assertSame(second, scheduler.next());
+        assertSame(first, scheduler.next());
+        assertSame(low, scheduler.next());
+    }
+
+    @Test
+    void thePrioritiesAtTheEdgesWork() {
+        Pcb lowest = pcb(1, 0);
+        Pcb highest = pcb(2, 31);
+        scheduler.add(lowest);
+        scheduler.add(highest);
+
+        assertSame(highest, scheduler.next());
+        assertSame(lowest, scheduler.next());
+    }
+
+    @Test
+    void hasReadyAtLeastLooksAtThatPriorityAndAbove() {
+        scheduler.add(pcb(1, 8));
+
+        assertTrue(scheduler.hasReadyAtLeast(0));
+        assertTrue(scheduler.hasReadyAtLeast(8));
+        assertFalse(scheduler.hasReadyAtLeast(9));
+        assertFalse(scheduler.hasReadyAtLeast(32)); // above the highest priority: nobody
+    }
+
     @Test
     void aProcessInTheQueueIsReady() {
         Pcb process = pcb(1);

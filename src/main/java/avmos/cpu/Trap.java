@@ -9,4 +9,8 @@ public sealed interface Trap {
     /** The program executed Exit. */
     record Exit() implements Trap {
     }
+
+    /** The program asks for a new priority for itself (SetPriority). The OS decides what to do with it. */
+    record SetPriority(int priority) implements Trap {
+    }
 }

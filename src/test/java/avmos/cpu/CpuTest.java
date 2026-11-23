@@ -105,13 +105,23 @@ class CpuTest {
     }
 
     @Test
-    void setPriorityDoesNothingYet() {
+    void setPriorityIsARequestToTheOs() {
         load("6 r1, $5", "26 r1");
 
-        steps(2);
+        cpu.step(ctx);
+        Trap trap = cpu.step(ctx);
 
-        assertEquals(5, ctx.get(1));
+        assertEquals(new Trap.SetPriority(5), trap); // the CPU does not know about priorities
         assertEquals(14, ctx.eip());
+    }
+
+    @Test
+    void setPriorityPassesAnyValueAndTheOsDecides() {
+        load("6 r1, $-3", "26 r1");
+
+        steps(1);
+
+        assertEquals(new Trap.SetPriority(-3), cpu.step(ctx));
     }
 
     @Test

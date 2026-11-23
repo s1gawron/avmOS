@@ -10,10 +10,17 @@ import avmos.memory.MemoryBlock;
  */
 public final class Pcb {
 
+    /** Priorities go from 0 (lowest) to 31 (highest). */
+    public static final int MIN_PRIORITY = 0;
+    public static final int MAX_PRIORITY = 31;
+    /** The priority a new process starts with. It can go up or down from here. */
+    public static final int DEFAULT_PRIORITY = 8;
+
     private final String name;
     private final CpuContext context;
     private final MemoryBlock memory;
     private ProcessState state = ProcessState.READY;
+    private int priority = DEFAULT_PRIORITY;
     private long cycles;
     private long contextSwitches;
 
@@ -50,6 +57,21 @@ public final class Pcb {
 
     public void setState(ProcessState state) {
         this.state = state;
+    }
+
+    public int priority() {
+        return priority;
+    }
+
+    public void setPriority(int priority) {
+        if (!isValidPriority(priority)) {
+            throw new IllegalArgumentException("priority must be " + MIN_PRIORITY + ".." + MAX_PRIORITY + ", got " + priority);
+        }
+        this.priority = priority;
+    }
+
+    public static boolean isValidPriority(int priority) {
+        return priority >= MIN_PRIORITY && priority <= MAX_PRIORITY;
     }
 
     /** Clock cycles used by this process so far. */

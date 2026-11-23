@@ -6,6 +6,8 @@ import avmos.asm.Program;
 import avmos.io.FakeConsole;
 import avmos.memory.PhysicalMemory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -367,6 +369,77 @@ class KernelTest {
 
         assertEquals(42, idle.code().length);
         assertEquals("idle.txt", idle.name());
+    }
+
+    // --- priorities ---
+
+    /** setpriority to {@code priority}, then {@code prints} printr of r8, then exit. */
+    private static Program withPriority(String name, int priority, int prints) {
+        List<String> lines = new ArrayList<>(List.of("6 r1, $" + priority, "26 r1"));
+        lines.addAll(Collections.nCopies(prints, "11 r8"));
+        lines.add("27");
+        return Assembler.assemble(name, lines);
+    }
+
+    @Test
+    void aProcessThatRaisesItsPriorityKeepsTheCpuUntilItEnds() {
+        run(printer("a", 15), withPriority("b", 20, 25));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 10)); // equal priorities so far: p2 gets its turn
+        expected.addAll(prints(2, 25)); // now 20: p1 (8) must wait, even across quanta
+        expected.add("[p2] exited after 28 clock cycles, 0 context switches, 0 page faults");
+        expected.addAll(prints(1, 5));
+        expected.add("[p1] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatLowersItsPriorityStepsAsideAtOnce() {
+        run(withPriority("a", 0, 5), printer("b", 15));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(2, 15)); // p1 gave up the CPU right after setpriority
+        expected.add("[p2] exited after 16 clock cycles, 0 context switches, 0 page faults");
+        expected.addAll(prints(1, 5));
+        expected.add("[p1] exited after 8 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void loweringThePriorityWithNobodyWaitingChangesNothing() {
+        run(withPriority("a", 0, 1));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {32, -1, 1000})
+    void aPriorityOutside0To31IsIgnored(int priority) {
+        // if the priority were used (or cut to 0 or 31), p1 would not take turns with p2
+        run(withPriority("a", priority, 13), printer("b", 15));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(1, 8));
+        expected.addAll(prints(2, 10));
+        expected.addAll(prints(1, 5));
+        expected.add("[p1] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(prints(2, 5));
+        expected.add("[p2] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aHighPriorityProcessThatNeverStopsStarvesTheOthers() {
+        // priority 20, then jmp to itself forever (the jmp at 23..28 jumps back 5 bytes)
+        Program hog = program("hog", "6 r1, $20", "26 r1", "6 r2, $-5", "13 r2");
+
+        run(MEMORY, 100, false, hog, printer("b", 3));
+
+        // p2 is ready the whole time, but it never gets the CPU
+        assertEquals(List.of("avmOS: stopped after 100 clock cycles (--max-cycles)"), console.lines());
     }
 
     @Test

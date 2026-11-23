@@ -77,6 +77,11 @@ class GoldenOutputTest {
         assertGoldenRun("round-robin", false, "scott01", "scott06");
     }
 
+    @Test
+    void aProgramThatLowersItsPriorityStepsAside() throws IOException {
+        assertGoldenRun("priority", false, "idle-n", "scott05");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"layout", "memory", "segfault", "recursion", "overflow", "underflow"})
     void testProgramsMatchTheExpectedFile(String name) throws IOException {

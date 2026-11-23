@@ -31,9 +31,10 @@ import java.util.stream.Collectors;
  * The operating system. It loads all programs into the one memory of the machine, then lets the
  * processes take turns on the CPU until all of them have ended.
  *
- * <p>Each turn (a time quantum) is at most {@value #QUANTUM} clock cycles. When it is over and
- * another process is waiting, the running process goes to the back of the queue: that is a
- * context switch. The idle process runs only when no other process is ready.
+ * <p>The CPU always goes to the ready process with the highest priority. Each turn (a time
+ * quantum) is at most {@value #QUANTUM} clock cycles. When it is over and a process with the
+ * same or a higher priority is waiting, the running process goes to the back of its queue: that
+ * is a context switch. The idle process runs only when no other process is ready.
  */
 public final class Kernel {
 
@@ -47,7 +48,7 @@ public final class Kernel {
     private static final String IDLE_RESOURCE = "/sample_programs/idle.txt";
 
     /** How a turn on the CPU ended. */
-    private enum TurnEnd { PROCESS_ENDED, QUANTUM_USED, STOPPED }
+    private enum TurnEnd { PROCESS_ENDED, QUANTUM_USED, PREEMPTED, STOPPED }
 
     private final BootConfig config;
     private final Console console;
@@ -132,6 +133,9 @@ public final class Kernel {
                     console.println(tag + " exited after " + stats(process));
                     return release(process);
                 }
+                if (trap instanceof Trap.SetPriority request && setPriority(process, request.priority())) {
+                    return TurnEnd.PREEMPTED;
+                }
             } catch (Fault fault) {
                 // The instruction that faulted did not finish, so it does not count as a cycle.
                 console.println(String.format("%s fault at eip=0x%04x: %s", tag, context.eip(), fault.getMessage()));
@@ -144,17 +148,47 @@ public final class Kernel {
     }
 
     /**
-     * The quantum is over. If another process is waiting, it is its turn now and this process
-     * goes to the back of the queue: a context switch. If nobody is waiting, the process simply
-     * goes on. The idle process never goes into the queue.
+     * The quantum is over. If a process with the same or a higher priority is waiting, it is its
+     * turn now and this process goes to the back of its queue: a context switch. Otherwise the
+     * process simply goes on, because nothing more important wants the CPU. The idle process
+     * never goes into a queue: anybody who is ready comes before it.
      */
     private void endOfQuantum(Pcb process) {
-        if (scheduler.hasReady()) {
+        if (process == idle) {
+            if (scheduler.hasReady()) {
+                process.countContextSwitch();
+            }
+            return;
+        }
+        if (scheduler.hasReadyAtLeast(process.priority())) {
             process.countContextSwitch();
         }
+        scheduler.add(process);
+    }
+
+    /**
+     * SetPriority: a priority outside 0..31 is ignored, like the spec does with an invalid lock
+     * number. If the process lowered itself below a process that is waiting, it gives up the CPU
+     * at once, because the CPU must always run the most important ready process.
+     *
+     * @return true if the process lost the CPU
+     */
+    private boolean setPriority(Pcb process, int priority) {
+        if (!Pcb.isValidPriority(priority)) {
+            return false;
+        }
+        process.setPriority(priority);
+        boolean moreImportantWaiting = process == idle
+                ? scheduler.hasReady()
+                : scheduler.hasReadyAtLeast(priority + 1);
+        if (!moreImportantWaiting) {
+            return false;
+        }
+        process.countContextSwitch();
         if (process != idle) {
             scheduler.add(process);
         }
+        return true;
     }
 
     private static String stats(Pcb process) {
@@ -176,7 +210,9 @@ public final class Kernel {
         if (config.memoryMap()) {
             console.println("[p" + IDLE_PID + "] idle loaded in OS memory (" + describe(layout) + ")");
         }
-        return new Pcb(program.name(), context, new MemoryBlock(0, layout.size()));
+        Pcb process = new Pcb(program.name(), context, new MemoryBlock(0, layout.size()));
+        process.setPriority(Pcb.MIN_PRIORITY);
+        return process;
     }
 
     /** The idle program comes with the OS: {@code idle.txt} from the sample programs. */

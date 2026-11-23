@@ -57,6 +57,26 @@ class ProcessTableTest {
     }
 
     @Test
+    void aNewPcbHasTheDefaultPriority() {
+        assertEquals(Pcb.DEFAULT_PRIORITY, pcb(1).priority());
+        assertEquals(8, Pcb.DEFAULT_PRIORITY);
+    }
+
+    @Test
+    void thePriorityCanBeSetFrom0To31Only() {
+        Pcb pcb = pcb(1);
+
+        pcb.setPriority(0);
+        assertEquals(0, pcb.priority());
+        pcb.setPriority(31);
+        assertEquals(31, pcb.priority());
+
+        assertThrows(IllegalArgumentException.class, () -> pcb.setPriority(32));
+        assertThrows(IllegalArgumentException.class, () -> pcb.setPriority(-1));
+        assertEquals(31, pcb.priority());
+    }
+
+    @Test
     void findsAProcessByPid() {
         Pcb second = pcb(2);
         table.add(pcb(1));
