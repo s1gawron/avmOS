@@ -1,0 +1,10 @@
+[p2] r2 = 3276834
+[p2] r2 = 3276869
+[p2] exited after 12 clock cycles, 0 context switches, 0 page faults
+[p1] r1 = 1
+[p1] r1 = 2
+[p1] r1 = 3
+[p1] r1 = 4
+[p1] r1 = 56
+[p1] r1 = 56
+[p1] exited after 23 clock cycles, 1 context switches, 0 page faults

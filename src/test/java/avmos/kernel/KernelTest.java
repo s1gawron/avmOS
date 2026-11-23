@@ -442,6 +442,79 @@ class KernelTest {
         assertEquals(List.of("avmOS: stopped after 100 clock cycles (--max-cycles)"), console.lines());
     }
 
+    // --- sleep ---
+
+    @Test
+    void aHigherPrioritySleeperTakesTheCpuAsSoonAsItWakes() {
+        // p1: priority 20, sleeps 5 at clock 4, so it wakes after clock 9
+        Program sleeper = program("sleeper", "6 r1, $20", "26 r1", "6 r2, $5", "25 r2", "11 r8", "27");
+
+        run(sleeper, printer("b", 20));
+
+        List<String> expected = new ArrayList<>();
+        expected.addAll(prints(2, 5)); // clocks 5..9, then p1 wakes and p2 must step aside
+        expected.add("[p1] r8 = 1");
+        expected.add("[p1] exited after 6 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(prints(2, 15));
+        expected.add("[p2] exited after 21 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void sleepersWakeInTheOrderOfTheirWakeUpTimeAndIdleFillsTheGaps() {
+        // p1 sleeps at clock 2 for 20 cycles (wakes at 22), p2 sleeps at clock 4 for 5 (wakes at 9)
+        run(program("long", "6 r1, $20", "25 r1", "11 r8", "27"),
+                program("short", "6 r1, $5", "25 r1", "11 r8", "27"));
+
+        List<String> expected = new ArrayList<>();
+        expected.add("[p0] r1 = 20"); // idle, clocks 5..9: movi, setpriority, movi, printr, movi
+        expected.add("[p2] r8 = 2");
+        expected.add("[p2] exited after 4 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(Collections.nCopies(4, "[p0] r1 = 20")); // idle again, clocks 12..22
+        expected.add("[p1] r8 = 1");
+        expected.add("[p1] exited after 4 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatSleepsForeverIsReportedWhenNothingElseCanRun() {
+        Kernel kernel = run(program("dreamer", "6 r1, $0", "25 r1", "27"), printer("b", 3));
+
+        List<String> expected = new ArrayList<>(prints(2, 3));
+        expected.add("[p2] exited after 4 clock cycles, 0 context switches, 0 page faults");
+        expected.add("avmOS: halted, every process waits forever: [p1] sleeps forever");
+        assertEquals(expected, console.lines());
+        assertEquals(1, kernel.processCount()); // it never ended
+    }
+
+    @Test
+    void everyProcessThatSleepsForeverIsListed() {
+        run(program("a", "6 r1, $0", "25 r1", "27"), program("b", "6 r1, $0", "25 r1", "27"));
+
+        assertEquals(List.of("avmOS: halted, every process waits forever: [p1] sleeps forever, [p2] sleeps forever"),
+                console.lines());
+    }
+
+    @Test
+    void aNegativeSleepIsIgnored() {
+        run(program("a", "6 r1, $-5", "25 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void theCycleLimitAlsoStopsTheIdleProcess() {
+        // p1 sleeps at clock 2 for 1000 cycles: idle runs from clock 3 and prints at 6 and 9
+        run(MEMORY, 10, false, program("a", "6 r1, $1000", "25 r1", "27"));
+
+        assertEquals(List.of(
+                "[p0] r1 = 20",
+                "[p0] r1 = 20",
+                "avmOS: stopped after 10 clock cycles (--max-cycles)"), console.lines());
+    }
+
     @Test
     void inputIsReadFromTheConsole() {
         console.withInput(21);

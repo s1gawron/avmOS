@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.stream.Collectors;
@@ -48,7 +49,7 @@ public final class Kernel {
     private static final String IDLE_RESOURCE = "/sample_programs/idle.txt";
 
     /** How a turn on the CPU ended. */
-    private enum TurnEnd { PROCESS_ENDED, QUANTUM_USED, PREEMPTED, STOPPED }
+    private enum TurnEnd { PROCESS_ENDED, QUANTUM_USED, PREEMPTED, WAITING, STOPPED }
 
     private final BootConfig config;
     private final Console console;
@@ -57,6 +58,7 @@ public final class Kernel {
     private final FreeList freeMemory;
     private final ProcessTable processes = new ProcessTable();
     private final Scheduler scheduler = new Scheduler();
+    private final SleepQueue sleepers = new SleepQueue();
     private Pcb idle;
 
     /** The machine clock: instructions executed so far by all processes. */
@@ -87,6 +89,11 @@ public final class Kernel {
         while (processes.size() > 0) {
             Pcb process = scheduler.next();
             if (process == null) {
+                if (!sleepers.hasTimedSleepers()) {
+                    // Nobody is ready and nobody will ever wake up: idle would run forever.
+                    reportEveryoneWaitsForever();
+                    return;
+                }
                 process = idle;
             }
             TurnEnd end = runTurn(process);
@@ -129,11 +136,24 @@ public final class Kernel {
                 Trap trap = cpu.step(context);
                 clock++;
                 process.countCycle();
+                wakeSleepers();
+
                 if (trap instanceof Trap.Exit) {
                     console.println(tag + " exited after " + stats(process));
                     return release(process);
                 }
-                if (trap instanceof Trap.SetPriority request && setPriority(process, request.priority())) {
+                if (trap instanceof Trap.Sleep request && sleep(process, request.cycles())) {
+                    return TurnEnd.WAITING;
+                }
+                if (trap instanceof Trap.SetPriority request && Pcb.isValidPriority(request.priority())) {
+                    // A priority outside 0..31 is ignored, like the spec does with an invalid lock number.
+                    process.setPriority(request.priority());
+                }
+
+                // The CPU must always run the most important ready process. A process that just
+                // woke up, or a running process that lowered its priority, can change that.
+                if (moreImportantReady(process)) {
+                    preempt(process);
                     return TurnEnd.PREEMPTED;
                 }
             } catch (Fault fault) {
@@ -166,29 +186,57 @@ public final class Kernel {
         scheduler.add(process);
     }
 
-    /**
-     * SetPriority: a priority outside 0..31 is ignored, like the spec does with an invalid lock
-     * number. If the process lowered itself below a process that is waiting, it gives up the CPU
-     * at once, because the CPU must always run the most important ready process.
-     *
-     * @return true if the process lost the CPU
-     */
-    private boolean setPriority(Pcb process, int priority) {
-        if (!Pcb.isValidPriority(priority)) {
-            return false;
-        }
-        process.setPriority(priority);
-        boolean moreImportantWaiting = process == idle
-                ? scheduler.hasReady()
-                : scheduler.hasReadyAtLeast(priority + 1);
-        if (!moreImportantWaiting) {
-            return false;
-        }
+    /** Is a ready process more important than this one? Anybody who is ready is more important than idle. */
+    private boolean moreImportantReady(Pcb process) {
+        return process == idle ? scheduler.hasReady() : scheduler.hasReadyAtLeast(process.priority() + 1);
+    }
+
+    /** The process loses the CPU before its quantum is over and goes to the back of its queue. */
+    private void preempt(Pcb process) {
         process.countContextSwitch();
         if (process != idle) {
             scheduler.add(process);
         }
+    }
+
+    /**
+     * The timer: after every clock cycle, the sleepers whose time has come become ready.
+     */
+    private void wakeSleepers() {
+        for (Pcb process : sleepers.wakeUp(clock)) {
+            scheduler.add(process);
+        }
+    }
+
+    /**
+     * Sleep: the process leaves the CPU until the clock has moved on by {@code cycles}, or for
+     * ever if {@code cycles} is 0. A negative time is ignored. The idle process may not sleep:
+     * the CPU always needs something to run.
+     *
+     * @return true if the process went to sleep
+     */
+    private boolean sleep(Pcb process, int cycles) {
+        if (cycles < 0 || process == idle) {
+            return false;
+        }
+        process.countContextSwitch();
+        if (cycles == 0) {
+            sleepers.addForever(process);
+        } else {
+            sleepers.add(process, clock + cycles);
+        }
         return true;
+    }
+
+    /** No process can ever run again. The OS halts and says who is waiting for what. */
+    private void reportEveryoneWaitsForever() {
+        List<String> waiting = new ArrayList<>();
+        for (Pcb process : processes.all()) {
+            if (sleepers.sleepsForever(process)) {
+                waiting.add("[p" + process.pid() + "] sleeps forever");
+            }
+        }
+        console.println("avmOS: halted, every process waits forever: " + String.join(", ", waiting));
     }
 
     private static String stats(Pcb process) {

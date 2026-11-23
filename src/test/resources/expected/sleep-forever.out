@@ -1,0 +1,2 @@
+[p1] r8 = 1
+avmOS: halted, every process waits forever: [p1] sleeps forever

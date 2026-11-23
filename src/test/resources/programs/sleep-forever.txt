@@ -1,0 +1,5 @@
+11	r8		;print r8 (the process id)
+6	r1, $0		;r1 = 0
+25	r1		;sleep 0: sleep forever. Nothing can wake this process.
+11	r8		;never printed
+27			;exit (never reached)

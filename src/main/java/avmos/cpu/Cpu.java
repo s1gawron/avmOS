@@ -107,6 +107,9 @@ public final class Cpu {
             case SETPRIORITY -> {
                 return new Trap.SetPriority(ctx.get(operands[0]));
             }
+            case SLEEP -> {
+                return new Trap.Sleep(ctx.get(operands[0]));
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }

@@ -116,6 +116,16 @@ class CpuTest {
     }
 
     @Test
+    void sleepIsARequestToTheOs() {
+        load("6 r1, $11", "25 r1");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.Sleep(11), cpu.step(ctx));
+        assertEquals(14, ctx.eip()); // after waking up, the process goes on with the next instruction
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 

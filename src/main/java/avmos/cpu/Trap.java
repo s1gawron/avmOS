@@ -13,4 +13,8 @@ public sealed interface Trap {
     /** The program asks for a new priority for itself (SetPriority). The OS decides what to do with it. */
     record SetPriority(int priority) implements Trap {
     }
+
+    /** The program wants to sleep this many clock cycles (0 = forever). */
+    record Sleep(int cycles) implements Trap {
+    }
 }
