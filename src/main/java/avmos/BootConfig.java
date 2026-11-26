@@ -15,9 +15,13 @@ import java.util.List;
  * @param memoryMap print where each process is loaded and how the free memory looks
  * @param priorityInheritance a lock owner inherits the priority of its waiters. Off only to see
  *                            the priority inversion problem it solves.
+ * @param pageSize  bytes per page and per frame: a power of two, at least 4
  */
 public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap,
-                         boolean priorityInheritance) {
+                         boolean priorityInheritance, int pageSize) {
+
+    /** The spec: "Page size for the page tables can be set to 4 bytes or taken as an input". */
+    public static final int DEFAULT_PAGE_SIZE = 4;
 
     public BootConfig {
         if (memoryBytes <= 0) {
@@ -29,15 +33,20 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         if (maxCycles < 0) {
             throw new IllegalArgumentException("--max-cycles must not be negative, got " + maxCycles);
         }
+        // a power of two: the page number is the high bits of an address, the offset the low bits
+        if (pageSize < 4 || Integer.bitCount(pageSize) != 1) {
+            throw new IllegalArgumentException("--page-size must be a power of two, at least 4, got " + pageSize);
+        }
         programs = List.copyOf(programs);
     }
 
-    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] <memory bytes> <program1.txt> <program2.txt> ...}. */
+    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] <memory bytes> <program1.txt> <program2.txt> ...}. */
     public static BootConfig parse(String[] args) {
         boolean dump = false;
         int maxCycles = 0;
         boolean memoryMap = false;
         boolean priorityInheritance = true;
+        int pageSize = DEFAULT_PAGE_SIZE;
 
         int first = 0;
         while (first < args.length && args[first].startsWith("--")) {
@@ -51,6 +60,12 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
                         throw new IllegalArgumentException("--max-cycles needs a value");
                     }
                     maxCycles = parseNumber("--max-cycles", args[first++]);
+                }
+                case "--page-size" -> {
+                    if (first >= args.length) {
+                        throw new IllegalArgumentException("--page-size needs a value");
+                    }
+                    pageSize = parseNumber("--page-size", args[first++]);
                 }
                 default -> throw new IllegalArgumentException("unknown option: " + option);
             }
@@ -71,7 +86,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             programs.add(program);
         }
 
-        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance);
+        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance, pageSize);
     }
 
     private static int parseNumber(String what, String text) {

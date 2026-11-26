@@ -6,6 +6,8 @@ import avmos.asm.Program;
 import avmos.io.FakeConsole;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -13,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -30,10 +33,15 @@ class GoldenOutputTest {
     private static final int MEMORY = 16384;
 
     private static void assertGolden(Path programDirectory, String name, int maxCycles) throws IOException {
+        assertGolden(programDirectory, name, maxCycles, BootConfig.DEFAULT_PAGE_SIZE);
+    }
+
+    private static void assertGolden(Path programDirectory, String name, int maxCycles, int pageSize)
+            throws IOException {
         Path source = programDirectory.resolve(name + ".txt");
         Program program = Assembler.assemble(name, Files.readAllLines(source));
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true);
+        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true, pageSize);
 
         new Kernel(config, console).run(List.of(program));
 
@@ -44,6 +52,28 @@ class GoldenOutputTest {
     @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03"})
     void sampleProgramsMatchTheExpectedFile(String name) throws IOException {
         assertGolden(SAMPLES, name, 0);
+    }
+
+    /** Paging changes where the bytes are in memory, never what a program prints. */
+    static Stream<Arguments> everyProgramWithSeveralPageSizes() {
+        List<Arguments> cases = new ArrayList<>();
+        for (int pageSize : new int[]{4, 64, 4096}) {
+            for (String sample : List.of("scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07",
+                    "idle-n", "prog03")) {
+                cases.add(Arguments.of(SAMPLES, sample, pageSize));
+            }
+            for (String program : List.of("layout", "memory", "segfault", "recursion", "overflow", "underflow",
+                    "sleep-forever")) {
+                cases.add(Arguments.of(TEST_PROGRAMS, program, pageSize));
+            }
+        }
+        return cases.stream();
+    }
+
+    @ParameterizedTest(name = "{1} with pages of {2} bytes")
+    @MethodSource("everyProgramWithSeveralPageSizes")
+    void theOutputDoesNotDependOnThePageSize(Path directory, String name, int pageSize) throws IOException {
+        assertGolden(directory, name, 0, pageSize);
     }
 
     @Test
@@ -68,7 +98,7 @@ class GoldenOutputTest {
             programs.add(Assembler.assemble(source.getFileName().toString(), Files.readAllLines(source)));
         }
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance);
+        BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance, 4);
 
         new Kernel(config, console).run(programs);
 

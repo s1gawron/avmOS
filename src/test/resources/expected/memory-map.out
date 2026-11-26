@@ -1,13 +1,13 @@
 [p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)
-[p1] loaded at 0..8284 (92 code + 4096 data + 4096 stack)
-[p2] loaded at 8284..16546 (70 code + 4096 data + 4096 stack)
-memory: free 16546..65536 (48990 bytes)
+[p1] loaded: 8284 bytes (92 code + 4096 data + 4096 stack) in 2071 pages of 4 bytes, frames 0..2071
+[p2] loaded: 8262 bytes (70 code + 4096 data + 4096 stack) in 2066 pages of 4 bytes, frames 2071..4137
+memory: free frames 4137..16384 (12247 of 16384)
 [p1] r2 = 3276834
 [p2] r4 = 99
 [p2] exited after 10 clock cycles, 0 context switches, 0 page faults
-[p2] memory freed 8284..16546
-memory: free 8284..65536 (57252 bytes)
+[p2] memory freed: frames 2071..4137
+memory: free frames 2071..16384 (14313 of 16384)
 [p1] r2 = 3276869
 [p1] exited after 12 clock cycles, 1 context switches, 0 page faults
-[p1] memory freed 0..8284
-memory: free 0..65536 (65536 bytes)
+[p1] memory freed: frames 0..2071
+memory: free frames 0..16384 (16384 of 16384)

@@ -1,0 +1,89 @@
+package avmos.memory;
+
+/**
+ * An address space made of pages. A virtual address is split into a page number and an offset:
+ * {@code page = address / pageSize}, {@code offset = address % pageSize}. The page table gives the
+ * frame of the page, and the byte is at {@code frame * pageSize + offset} in physical memory. The
+ * pages of a process can be anywhere in memory and in any order. The process does not notice.
+ *
+ * <p>Every access is checked against the size of the address space (as base/limit did) and
+ * against the page table. Neighbors in a virtual address can be far apart in physical memory, so
+ * a 4-byte integer can be split over two frames.
+ */
+public final class PagedAddressSpace implements AddressSpace {
+
+    private final PhysicalMemory memory;
+    private final PageTable table;
+    private final int pageSize;
+    private final int size;
+
+    /**
+     * @param size the bytes the process owns: addresses 0 to size - 1. The last page may have
+     *             bytes after that, which the process may not use.
+     */
+    public PagedAddressSpace(PhysicalMemory memory, PageTable table, int pageSize, int size) {
+        if (pageSize <= 0) {
+            throw new IllegalArgumentException("page size must be positive, got " + pageSize);
+        }
+        if (size < 0 || size > (long) table.pageCount() * pageSize) {
+            throw new IllegalArgumentException("size " + size + " does not fit in " + table.pageCount()
+                    + " pages of " + pageSize + " bytes");
+        }
+        this.memory = memory;
+        this.table = table;
+        this.pageSize = pageSize;
+        this.size = size;
+    }
+
+    @Override
+    public int size() {
+        return size;
+    }
+
+    @Override
+    public int readByte(int address) {
+        return memory.readByte(translate(address, 1)[0]);
+    }
+
+    @Override
+    public void writeByte(int address, int value) {
+        memory.writeByte(translate(address, 1)[0], value);
+    }
+
+    @Override
+    public int readInt(int address) {
+        int[] physical = translate(address, Integer.BYTES);
+        int value = 0;
+        for (int i = 0; i < Integer.BYTES; i++) {
+            value |= memory.readByte(physical[i]) << (8 * i); // little-endian, byte by byte
+        }
+        return value;
+    }
+
+    @Override
+    public void writeInt(int address, int value) {
+        // all four bytes are translated before the first one is written: a fault changes nothing
+        int[] physical = translate(address, Integer.BYTES);
+        for (int i = 0; i < Integer.BYTES; i++) {
+            memory.writeByte(physical[i], value >> (8 * i));
+        }
+    }
+
+    /** The physical address of each byte, or a fault that names the virtual address. */
+    private int[] translate(int address, int length) {
+        // long arithmetic: address + length must not wrap around for addresses near 2^31
+        if (address < 0 || (long) address + length > size) {
+            throw new MemoryFault("invalid memory access at address " + address);
+        }
+        int[] physical = new int[length];
+        for (int i = 0; i < length; i++) {
+            int virtual = address + i;
+            int frame = table.frameOf(virtual / pageSize);
+            if (frame == PageTable.NOT_PRESENT) {
+                throw new MemoryFault("invalid memory access at address " + address);
+            }
+            physical[i] = frame * pageSize + virtual % pageSize;
+        }
+        return physical;
+    }
+}

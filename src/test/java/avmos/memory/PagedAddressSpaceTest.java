@@ -1,0 +1,125 @@
+package avmos.memory;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class PagedAddressSpaceTest {
+
+    // 64 bytes of RAM = 16 frames of 4 bytes. The process has 3 pages, in frames 5, 2 and 9:
+    // not next to each other and not in order.
+    private final PhysicalMemory physical = new PhysicalMemory(64);
+    private final PageTable table = table(5, 2, 9);
+    private final AddressSpace space = new PagedAddressSpace(physical, table, 4, 12);
+
+    private static PageTable table(int... frames) {
+        PageTable table = new PageTable(frames.length);
+        for (int page = 0; page < frames.length; page++) {
+            if (frames[page] >= 0) {
+                table.map(page, frames[page]);
+            }
+        }
+        return table;
+    }
+
+    @Test
+    void anAddressIsAPageNumberAndAnOffset() {
+        space.writeByte(0, 0x11);  // page 0, offset 0 -> frame 5 -> 20
+        space.writeByte(5, 0x22);  // page 1, offset 1 -> frame 2 -> 9
+        space.writeByte(11, 0x33); // page 2, offset 3 -> frame 9 -> 39
+
+        assertEquals(0x11, physical.readByte(20));
+        assertEquals(0x22, physical.readByte(9));
+        assertEquals(0x33, physical.readByte(39));
+        assertEquals(0x22, space.readByte(5));
+    }
+
+    @Test
+    void anIntegerCanBeSplitOverTwoFramesThatAreFarApart() {
+        space.writeInt(2, 0x04030201); // virtual 2..5: page 0 (frame 5) and page 1 (frame 2)
+
+        assertEquals(0x01, physical.readByte(22));
+        assertEquals(0x02, physical.readByte(23));
+        assertEquals(0x03, physical.readByte(8));
+        assertEquals(0x04, physical.readByte(9));
+        assertEquals(0x04030201, space.readInt(2));
+    }
+
+    @Test
+    void aPageThatIsNotPresentFaults() {
+        PageTable holes = table(5, 2, PageTable.NOT_PRESENT);
+        AddressSpace withHole = new PagedAddressSpace(physical, holes, 4, 12);
+
+        assertThrows(MemoryFault.class, () -> withHole.readByte(8));
+        assertThrows(MemoryFault.class, () -> withHole.writeByte(11, 1));
+    }
+
+    @Test
+    void aWriteThatFaultsInItsLastByteChangesNothing() {
+        PageTable holes = table(5, 2, PageTable.NOT_PRESENT);
+        AddressSpace withHole = new PagedAddressSpace(physical, holes, 4, 12);
+        physical.writeByte(10, 0x55); // virtual 6 (page 1, frame 2)
+
+        assertThrows(MemoryFault.class, () -> withHole.writeInt(6, 0)); // bytes 6, 7 ok, 8 and 9 not present
+
+        assertEquals(0x55, physical.readByte(10));
+    }
+
+    @Test
+    void theSizeIsCheckedExactlyEvenInsideTheLastPage() {
+        AddressSpace tenBytes = new PagedAddressSpace(physical, table, 4, 10); // the last page has 2 unused bytes
+
+        tenBytes.writeByte(9, 1);
+        assertThrows(MemoryFault.class, () -> tenBytes.readByte(10));
+        assertThrows(MemoryFault.class, () -> tenBytes.readInt(8));
+        assertEquals(10, tenBytes.size());
+    }
+
+    @Test
+    void negativeAndHugeAddressesFault() {
+        assertThrows(MemoryFault.class, () -> space.readByte(-1));
+        assertThrows(MemoryFault.class, () -> space.readInt(Integer.MAX_VALUE - 2));
+        assertThrows(MemoryFault.class, () -> space.writeInt(Integer.MIN_VALUE, 1));
+    }
+
+    @Test
+    void theFaultNamesTheVirtualAddress() {
+        MemoryFault fault = assertThrows(MemoryFault.class, () -> space.readInt(10));
+
+        assertEquals("invalid memory access at address 10", fault.getMessage());
+    }
+
+    @Test
+    void biggerPagesWorkTheSameWay() {
+        PageTable big = table(3, 1); // pages of 16 bytes in frames 3 and 1
+        AddressSpace space16 = new PagedAddressSpace(physical, big, 16, 32);
+
+        space16.writeInt(14, 0x0a0b0c0d); // virtual 14..17: offset 14 of frame 3, offset 0 of frame 1
+
+        assertEquals(0x0d, physical.readByte(3 * 16 + 14));
+        assertEquals(0x0a, physical.readByte(16 + 1));
+        assertEquals(0x0a0b0c0d, space16.readInt(14));
+    }
+
+    @Test
+    void clearWorksAcrossPages() {
+        for (int address = 0; address < 12; address++) {
+            space.writeByte(address, 0xff);
+        }
+
+        space.clear(2, 6);
+
+        assertEquals(0xff, space.readByte(1));
+        assertEquals(0, space.readByte(2));
+        assertEquals(0, space.readByte(7));
+        assertEquals(0xff, space.readByte(8));
+    }
+
+    @Test
+    void theSizeMustFitInThePages() {
+        assertThrows(IllegalArgumentException.class, () -> new PagedAddressSpace(physical, table, 4, 13));
+        assertThrows(IllegalArgumentException.class, () -> new PagedAddressSpace(physical, table, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new PagedAddressSpace(physical, table, 4, -1));
+    }
+}

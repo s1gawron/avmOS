@@ -2,7 +2,7 @@ package avmos.process;
 
 import avmos.cpu.CpuContext;
 import avmos.memory.BaseLimitAddressSpace;
-import avmos.memory.MemoryBlock;
+import avmos.memory.PageTable;
 import avmos.memory.PhysicalMemory;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ class ProcessTableTest {
 
     private Pcb pcb(int pid) {
         CpuContext context = new CpuContext(pid, new BaseLimitAddressSpace(memory, 0, 64));
-        return new Pcb("program" + pid, context, new MemoryBlock(0, 64));
+        return new Pcb("program" + pid, context, new PageTable(16));
     }
 
     @Test
@@ -31,7 +31,7 @@ class ProcessTableTest {
         assertEquals("program3", pcb.name());
         assertEquals(ProcessState.READY, pcb.state());
         assertEquals(0, pcb.cycles());
-        assertEquals(new MemoryBlock(0, 64), pcb.memory());
+        assertEquals(16, pcb.pageTable().pageCount());
     }
 
     @Test

@@ -10,9 +10,9 @@ import avmos.cpu.CpuContext;
 import avmos.cpu.Trap;
 import avmos.io.Console;
 import avmos.memory.AddressSpace;
-import avmos.memory.BaseLimitAddressSpace;
-import avmos.memory.FreeList;
-import avmos.memory.MemoryBlock;
+import avmos.memory.FrameAllocator;
+import avmos.memory.PageTable;
+import avmos.memory.PagedAddressSpace;
 import avmos.memory.PhysicalMemory;
 import avmos.memory.ProcessLayout;
 import avmos.process.Pcb;
@@ -26,8 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.stream.Collectors;
 
 /**
  * The operating system. It loads all programs into the one memory of the machine, then lets the
@@ -56,7 +56,7 @@ public final class Kernel {
     private final Console console;
     private final Cpu cpu;
     private final PhysicalMemory memory;
-    private final FreeList freeMemory;
+    private final FrameAllocator frames;
     private final ProcessTable processes = new ProcessTable();
     private final Scheduler scheduler = new Scheduler();
     private final SleepQueue sleepers = new SleepQueue();
@@ -81,7 +81,8 @@ public final class Kernel {
         this.console = console;
         this.cpu = new Cpu(console);
         this.memory = memory;
-        this.freeMemory = new FreeList(0, memory.size());
+        // the memory is cut into frames; bytes after the last whole frame are not used
+        this.frames = new FrameAllocator(memory.size() / config.pageSize());
     }
 
     public void run(List<Program> programs) {
@@ -111,7 +112,7 @@ public final class Kernel {
 
     /** Bytes of memory that no process uses. */
     public int freeMemoryBytes() {
-        return freeMemory.freeBytes();
+        return frames.freeFrames() * config.pageSize();
     }
 
     /** Number of processes from the command line that exist (loaded and not ended). Idle is not counted. */
@@ -371,14 +372,20 @@ public final class Kernel {
     private Pcb loadIdle() {
         Program program = idleProgram();
         ProcessLayout layout = new ProcessLayout(program.code().length);
-        PhysicalMemory osMemory = new PhysicalMemory(layout.size());
-        osMemory.write(0, program.code());
+        int pages = pagesFor(layout);
+        PhysicalMemory osMemory = new PhysicalMemory(pages * config.pageSize());
+        PageTable table = new PageTable(pages);
+        for (int page = 0; page < pages; page++) {
+            table.map(page, page);
+        }
+        PagedAddressSpace space = new PagedAddressSpace(osMemory, table, config.pageSize(), layout.size());
+        copyCode(program, space);
 
-        CpuContext context = newContext(IDLE_PID, new BaseLimitAddressSpace(osMemory, 0, layout.size()), layout);
+        CpuContext context = newContext(IDLE_PID, space, layout);
         if (config.memoryMap()) {
             console.println("[p" + IDLE_PID + "] idle loaded in OS memory (" + describe(layout) + ")");
         }
-        Pcb process = new Pcb(program.name(), context, new MemoryBlock(0, layout.size()));
+        Pcb process = new Pcb(program.name(), context, table);
         process.setPriority(Pcb.MIN_PRIORITY);
         return process;
     }
@@ -411,31 +418,52 @@ public final class Kernel {
     }
 
     /**
-     * The loader: finds room for the program in the memory, builds its address space (code,
-     * global data, stack), creates the process with the registers a new process starts with and
-     * puts it in the ready queue. A program that does not fit is reported and skipped.
+     * The loader: takes a free frame for every page of the program (any free frames: they do not
+     * have to be next to each other), builds its page table and address space (code, global
+     * data, stack), creates the process with the registers a new process starts with and puts it
+     * in the ready queue. A program that does not fit is reported and skipped.
      */
     private void load(int pid, Program program) {
         ProcessLayout layout = new ProcessLayout(program.code().length);
-        OptionalInt start = freeMemory.allocate(layout.size());
-        if (start.isEmpty()) {
-            console.println("avmOS: " + program.name() + " does not fit in memory (needs " + layout.size()
-                    + " bytes: " + describe(layout) + "; free: " + freeMemory.freeBytes()
-                    + " bytes, largest block: " + freeMemory.largestBlock() + " bytes)");
+        int pages = pagesFor(layout);
+        Optional<List<Integer>> taken = frames.allocate(pages);
+        if (taken.isEmpty()) {
+            console.println("avmOS: " + program.name() + " does not fit in memory (needs " + pages + " pages of "
+                    + config.pageSize() + " bytes for " + layout.size() + " bytes: " + describe(layout)
+                    + "; free: " + frames.freeFrames() + " pages)");
             return;
         }
-        MemoryBlock block = new MemoryBlock(start.getAsInt(), layout.size());
 
-        // Freed memory still holds the bytes of its last owner. A new process must start clean.
-        memory.clear(block.start(), block.size());
-        memory.write(block.start(), program.code());
+        PageTable table = new PageTable(pages);
+        for (int page = 0; page < pages; page++) {
+            int frame = taken.get().get(page);
+            table.map(page, frame);
+            // Freed frames still hold the bytes of their last owner. A new process must start clean.
+            memory.clear(frame * config.pageSize(), config.pageSize());
+        }
+        PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size());
+        copyCode(program, space);
 
-        CpuContext context = newContext(pid, new BaseLimitAddressSpace(memory, block.start(), block.size()), layout);
-        Pcb process = new Pcb(program.name(), context, block);
+        CpuContext context = newContext(pid, space, layout);
+        Pcb process = new Pcb(program.name(), context, table);
         processes.add(process);
         scheduler.add(process);
         if (config.memoryMap()) {
-            console.println("[p" + pid + "] loaded at " + block + " (" + describe(layout) + ")");
+            console.println("[p" + pid + "] loaded: " + layout.size() + " bytes (" + describe(layout) + ") in "
+                    + pages + " pages of " + config.pageSize() + " bytes, frames " + FrameAllocator.describe(table.frames()));
+        }
+    }
+
+    /** Pages needed for the process: the last one may be only partly used (internal fragmentation). */
+    private int pagesFor(ProcessLayout layout) {
+        return (layout.size() + config.pageSize() - 1) / config.pageSize();
+    }
+
+    /** The loader writes the code through the page table, like the process will read it. */
+    private static void copyCode(Program program, PagedAddressSpace space) {
+        byte[] code = program.code();
+        for (int address = 0; address < code.length; address++) {
+            space.writeByte(address, code[address]);
         }
     }
 
@@ -480,23 +508,21 @@ public final class Kernel {
         for (Pcb next : locks.releaseAll(process)) {
             scheduler.add(next);
         }
-        freeMemory.free(process.memory().start(), process.memory().size());
+        frames.free(process.pageTable().frames());
         processes.remove(process.pid());
         updatePriorities();
         if (config.memoryMap()) {
-            console.println("[p" + process.pid() + "] memory freed " + process.memory());
+            console.println("[p" + process.pid() + "] memory freed: frames " + FrameAllocator.describe(process.pageTable().frames()));
             printFreeMemory();
         }
     }
 
     private void printFreeMemory() {
-        List<MemoryBlock> blocks = freeMemory.blocks();
-        if (blocks.isEmpty()) {
-            console.println("memory: no free memory");
+        if (frames.freeFrames() == 0) {
+            console.println("memory: no free frames");
             return;
         }
-        console.println("memory: free " + blocks.stream()
-                .map(block -> block + " (" + block.size() + " bytes)")
-                .collect(Collectors.joining(", ")));
+        console.println("memory: free frames " + frames.describeFree() + " (" + frames.freeFrames() + " of "
+                + frames.frameCount() + ")");
     }
 }

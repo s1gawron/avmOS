@@ -29,11 +29,18 @@ class KernelTest {
     }
 
     private static BootConfig config(int memoryBytes, int maxCycles, boolean memoryMap) {
-        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true);
+        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true, 4);
     }
 
     private Kernel run(int memoryBytes, int maxCycles, boolean memoryMap, Program... programs) {
         Kernel kernel = new Kernel(config(memoryBytes, maxCycles, memoryMap), console);
+        kernel.run(List.of(programs));
+        return kernel;
+    }
+
+    private Kernel runWithPages(int memoryBytes, int pageSize, Program... programs) {
+        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, true, true, pageSize);
+        Kernel kernel = new Kernel(config, console);
         kernel.run(List.of(programs));
         return kernel;
     }
@@ -115,8 +122,8 @@ class KernelTest {
 
     @Test
     void aProcessCannotReadItsNeighbour() {
-        // p1 has 18 bytes of code, so it owns 8210 bytes. Its virtual address 8210 would be the
-        // first byte of p2 in the machine's memory.
+        // p1 has 18 bytes of code, so it owns 8210 bytes: virtual addresses 0..8209. No virtual
+        // address of p1 maps to a frame of p2, so p1 can never reach p2's memory.
         run(program("nosy", "6 r1, $8210", "8 r2, r1"),
                 program("victim", "11 r8", "27"));
 
@@ -135,8 +142,8 @@ class KernelTest {
                 program("small", "27"));
 
         assertEquals(List.of(
-                "avmOS: big does not fit in memory (needs 8201 bytes: 9 code + 4096 data + 4096 stack; "
-                        + "free: 8200 bytes, largest block: 8200 bytes)",
+                "avmOS: big does not fit in memory (needs 2051 pages of 4 bytes for 8201 bytes: "
+                        + "9 code + 4096 data + 4096 stack; free: 2050 pages)",
                 "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
@@ -149,8 +156,8 @@ class KernelTest {
                 program("first", "27"), big, program("third", "27"));
 
         assertEquals(List.of(
-                "avmOS: big does not fit in memory (needs 12192 bytes: 4000 code + 4096 data + 4096 stack; "
-                        + "free: 11807 bytes, largest block: 11807 bytes)",
+                "avmOS: big does not fit in memory (needs 3048 pages of 4 bytes for 12192 bytes: "
+                        + "4000 code + 4096 data + 4096 stack; free: 2951 pages)",
                 "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
                 "[p3] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines()); // p3 keeps its place: pid = position
         assertEquals(0, kernel.processCount());
@@ -163,8 +170,8 @@ class KernelTest {
                 program("first", "6 r1, $1", "27"), // 10 bytes of code: needs 8202 of the 16392 bytes
                 program("second", "27"));           // needs 8193, but only 8190 are left
 
-        assertEquals("avmOS: second does not fit in memory (needs 8193 bytes: 1 code + 4096 data + 4096 stack; "
-                + "free: 8190 bytes, largest block: 8190 bytes)", console.lines().get(0));
+        assertEquals("avmOS: second does not fit in memory (needs 2049 pages of 4 bytes for 8193 bytes: "
+                + "1 code + 4096 data + 4096 stack; free: 2047 pages)", console.lines().get(0));
     }
 
     @Test
@@ -173,28 +180,28 @@ class KernelTest {
 
         assertEquals(List.of(
                 "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
-                "[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)",
-                "[p2] loaded at 8193..16386 (1 code + 4096 data + 4096 stack)",
-                "memory: free 16386..65536 (49150 bytes)",
+                "[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 2049 pages of 4 bytes, frames 0..2049",
+                "[p2] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 2049 pages of 4 bytes, frames 2049..4098",
+                "memory: free frames 4098..16384 (12286 of 16384)",
                 "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
-                "[p1] memory freed 0..8193",
-                "memory: free 0..8193 (8193 bytes), 16386..65536 (49150 bytes)",
+                "[p1] memory freed: frames 0..2049",
+                "memory: free frames 0..2049, 4098..16384 (14335 of 16384)",
                 "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults",
-                "[p2] memory freed 8193..16386",
-                "memory: free 0..65536 (65536 bytes)"), console.lines());
+                "[p2] memory freed: frames 2049..4098",
+                "memory: free frames 0..16384 (16384 of 16384)"), console.lines());
     }
 
     @Test
     void theMemoryMapSaysWhenNothingIsFree() {
-        run(8193, 0, true, program("a", "27"));
+        run(8196, 0, true, program("a", "27")); // 2049 frames of 4 bytes, and the program needs all of them
 
         assertEquals(List.of(
                 "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
-                "[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)",
-                "memory: no free memory",
+                "[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 2049 pages of 4 bytes, frames 0..2049",
+                "memory: no free frames",
                 "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
-                "[p1] memory freed 0..8193",
-                "memory: free 0..8193 (8193 bytes)"), console.lines());
+                "[p1] memory freed: frames 0..2049",
+                "memory: free frames 0..2049 (2049 of 2049)"), console.lines());
     }
 
     @Test
@@ -257,6 +264,32 @@ class KernelTest {
 
         assertEquals(1, kernel.processCount());
         assertEquals(MEMORY - 8208, kernel.freeMemoryBytes());
+    }
+
+    // --- paging ---
+
+    @Test
+    void biggerPagesWasteTheUnusedEndOfTheLastPage() {
+        // 8193 bytes need 33 pages of 256 bytes = 8448 bytes: 255 bytes of the last page are unused
+        Kernel kernel = runWithPages(MEMORY, 256, program("a", "27"));
+
+        assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 33 pages of 256 bytes, frames 0..33",
+                "memory: free frames 33..256 (223 of 256)",
+                "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
+                "[p1] memory freed: frames 0..33",
+                "memory: free frames 0..256 (256 of 256)"), console.lines());
+        assertEquals(MEMORY, kernel.freeMemoryBytes());
+    }
+
+    @Test
+    void memoryThatIsNotAWholeFrameCannotBeUsed() {
+        // 10000 bytes are only 2 frames of 4096: the last 1808 bytes are no frame at all
+        runWithPages(10000, 4096, program("a", "27"));
+
+        assertEquals("avmOS: a does not fit in memory (needs 3 pages of 4096 bytes for 8193 bytes: "
+                + "1 code + 4096 data + 4096 stack; free: 2 pages)", console.lines().get(1));
     }
 
     // --- scheduling ---
@@ -348,8 +381,8 @@ class KernelTest {
         // only the idle process would be left, and it never ends: the OS must not run it forever
         Kernel kernel = run(8200, 0, false, program("big", "6 r1, $1", "27"));
 
-        assertEquals(List.of("avmOS: big does not fit in memory (needs 8202 bytes: 10 code + 4096 data + 4096 stack; "
-                + "free: 8200 bytes, largest block: 8200 bytes)"), console.lines());
+        assertEquals(List.of("avmOS: big does not fit in memory (needs 2051 pages of 4 bytes for 8202 bytes: "
+                + "10 code + 4096 data + 4096 stack; free: 2050 pages)"), console.lines());
         assertEquals(0, kernel.processCount());
     }
 
@@ -359,8 +392,9 @@ class KernelTest {
 
         assertEquals("[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)", console.lines().get(0));
         // it takes nothing from the memory given on the command line
-        assertEquals("[p1] loaded at 0..8193 (1 code + 4096 data + 4096 stack)", console.lines().get(1));
-        assertEquals("memory: free 8193..65536 (57343 bytes)", console.lines().get(2));
+        assertEquals("[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 2049 pages of 4 bytes, frames 0..2049",
+                console.lines().get(1));
+        assertEquals("memory: free frames 2049..16384 (14335 of 16384)", console.lines().get(2));
     }
 
     @Test

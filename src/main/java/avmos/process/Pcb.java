@@ -1,7 +1,7 @@
 package avmos.process;
 
 import avmos.cpu.CpuContext;
-import avmos.memory.MemoryBlock;
+import avmos.memory.PageTable;
 
 /**
  * The process control block: everything the OS knows about one process. The registers, eip,
@@ -18,7 +18,7 @@ public final class Pcb {
 
     private final String name;
     private final CpuContext context;
-    private final MemoryBlock memory;
+    private final PageTable pageTable;
     private ProcessState state = ProcessState.READY;
     private int basePriority = DEFAULT_PRIORITY;
     private int priority = DEFAULT_PRIORITY;
@@ -27,12 +27,12 @@ public final class Pcb {
 
     /**
      * @param name   the program this process runs
-     * @param memory the block of physical memory that holds the process (its address space)
+     * @param pageTable which frames of physical memory hold the pages of the process
      */
-    public Pcb(String name, CpuContext context, MemoryBlock memory) {
+    public Pcb(String name, CpuContext context, PageTable pageTable) {
         this.name = name;
         this.context = context;
-        this.memory = memory;
+        this.pageTable = pageTable;
     }
 
     public int pid() {
@@ -47,9 +47,9 @@ public final class Pcb {
         return context;
     }
 
-    /** The physical memory of the process. The process itself only sees addresses from 0. */
-    public MemoryBlock memory() {
-        return memory;
+    /** Where the pages of the process are in physical memory. The process itself only sees addresses from 0. */
+    public PageTable pageTable() {
+        return pageTable;
     }
 
     public ProcessState state() {
@@ -117,7 +117,7 @@ public final class Pcb {
         contextSwitches++;
     }
 
-    /** Page faults of this process. Memory is not paged yet, so there are none. */
+    /** Page faults of this process. All pages are loaded when the process starts, so there are none yet. */
     public long pageFaults() {
         return 0;
     }

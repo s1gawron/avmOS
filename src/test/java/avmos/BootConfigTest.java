@@ -67,6 +67,21 @@ class BootConfigTest {
     }
 
     @Test
+    void thePageSizeIs4UnlessGiven() {
+        assertEquals(4, BootConfig.parse(new String[]{"1024", IDLE}).pageSize());
+        assertEquals(256, BootConfig.parse(new String[]{"--page-size", "256", "1024", IDLE}).pageSize());
+    }
+
+    @Test
+    void thePageSizeMustBeAPowerOfTwoOfAtLeast4() {
+        for (String size : new String[]{"0", "2", "3", "6", "100", "-4", "many"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> BootConfig.parse(new String[]{"--page-size", size, "1024", IDLE}), size);
+        }
+        assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--page-size"}));
+    }
+
+    @Test
     void rejectsUnknownOption() {
         assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--bogus", "1024", IDLE}));
     }

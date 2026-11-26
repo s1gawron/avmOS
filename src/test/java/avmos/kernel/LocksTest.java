@@ -2,7 +2,7 @@ package avmos.kernel;
 
 import avmos.cpu.CpuContext;
 import avmos.memory.BaseLimitAddressSpace;
-import avmos.memory.MemoryBlock;
+import avmos.memory.PageTable;
 import avmos.memory.PhysicalMemory;
 import avmos.process.Pcb;
 import avmos.process.ProcessState;
@@ -25,7 +25,7 @@ class LocksTest {
 
     private Pcb pcb(int pid) {
         CpuContext context = new CpuContext(pid, new BaseLimitAddressSpace(memory, 0, 64));
-        return new Pcb("program" + pid, context, new MemoryBlock(0, 64));
+        return new Pcb("program" + pid, context, new PageTable(16));
     }
 
     private Pcb pcb(int pid, int priority) {
