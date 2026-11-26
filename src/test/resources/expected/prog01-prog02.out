@@ -1,0 +1,4 @@
+[p1] r8 = 1
+[p1] r2 = 11
+[p2] r8 = 2
+avmOS: halted, every process waits forever: [p1] sleeps forever, [p2] waits for lock 10 (held by [p1])

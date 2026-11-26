@@ -41,7 +41,7 @@ class GoldenOutputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n"})
+    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03"})
     void sampleProgramsMatchTheExpectedFile(String name) throws IOException {
         assertGolden(SAMPLES, name, 0);
     }
@@ -85,6 +85,16 @@ class GoldenOutputTest {
     @Test
     void aSleepingProgramLetsAnotherOneRun() throws IOException {
         assertGoldenRun("sleep", false, "scott07", "scott01");
+    }
+
+    @Test
+    void theSecondCopyWaitsForTheLockOfTheFirst() throws IOException {
+        assertGoldenRun("scott08x2", false, "scott08", "scott08");
+    }
+
+    @Test
+    void aProcessThatSleepsForeverHoldingALockBlocksTheOtherForever() throws IOException {
+        assertGoldenRun("prog01-prog02", false, "prog01", "prog02");
     }
 
     @ParameterizedTest

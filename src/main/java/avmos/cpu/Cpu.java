@@ -110,6 +110,12 @@ public final class Cpu {
             case SLEEP -> {
                 return new Trap.Sleep(ctx.get(operands[0]));
             }
+            case ACQUIRELOCK -> {
+                return new Trap.AcquireLock(ctx.get(operands[0]));
+            }
+            case RELEASELOCK -> {
+                return new Trap.ReleaseLock(ctx.get(operands[0]));
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }

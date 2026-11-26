@@ -515,6 +515,129 @@ class KernelTest {
                 "avmOS: stopped after 10 clock cycles (--max-cycles)"), console.lines());
     }
 
+    // --- locks ---
+
+    /** acquire the lock, print r8 {@code prints} times, release the lock, exit. */
+    private static Program locker(String name, int lock, int prints) {
+        List<String> lines = new ArrayList<>(List.of("6 r1, $" + lock, "23 r1"));
+        lines.addAll(Collections.nCopies(prints, "11 r8"));
+        lines.add("24 r1");
+        lines.add("27");
+        return Assembler.assemble(name, lines);
+    }
+
+    @Test
+    void aProcessWaitsForTheLockAndGetsItWhenItIsReleased() {
+        // p1 owns lock 1 when its quantum ends after 8 prints. p2 blocks on lock 1 at once.
+        run(locker("a", 1, 12), locker("b", 1, 1));
+
+        List<String> expected = new ArrayList<>(prints(1, 12));
+        expected.add("[p1] exited after 16 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p2] r8 = 2"); // p2 goes on after its acquirelock: it owns the lock now
+        expected.add("[p2] exited after 5 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aReleaseWakesOnlyTheMostImportantWaiterAndCanCostTheReleaserTheCpu() {
+        // p2 (priority 8) blocks first, p3 (priority 20) blocks second. p1 releases at clock 21.
+        Program important = program("c", "6 r2, $20", "26 r2", "6 r1, $1", "23 r1", "11 r8", "24 r1", "27");
+
+        run(locker("a", 1, 12), locker("b", 1, 1), important);
+
+        List<String> expected = new ArrayList<>(prints(1, 12));
+        expected.add("[p3] r8 = 3"); // p3 got the lock and took the CPU from p1 at once
+        expected.add("[p3] exited after 7 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p1] exited after 16 clock cycles, 2 context switches, 0 page faults");
+        expected.add("[p2] r8 = 2"); // p2 got the lock from p3, and waits for its turn after p1
+        expected.add("[p2] exited after 5 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void acquiringALockYouOwnAlreadyDoesNothing() {
+        run(program("a", "6 r1, $3", "23 r1", "23 r1", "11 r8", "24 r1", "27"));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 6 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void lockNumbersOutside1To10DoNothing() {
+        run(program("a",
+                "6 r1, $0", "23 r1", "24 r1",
+                "6 r1, $11", "23 r1", "24 r1",
+                "6 r1, $-1", "23 r1", "24 r1",
+                "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 11 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void releasingALockYouDoNotOwnDoesNothing() {
+        // p1 takes lock 1 and sleeps 20 cycles (it wakes at clock 24). p2 tries to release lock 1
+        // and then blocks on it: the release did not take the lock away from p1.
+        Program owner = program("a", "6 r1, $1", "23 r1", "6 r2, $20", "25 r2", "11 r8", "24 r1", "27");
+        Program thief = program("b", "6 r1, $1", "24 r1", "23 r1", "11 r8", "24 r1", "27");
+
+        run(owner, thief);
+
+        List<String> expected = new ArrayList<>(Collections.nCopies(5, "[p0] r1 = 20")); // clocks 11..23
+        expected.add("[p1] r8 = 1");
+        expected.add("[p1] exited after 7 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p2] r8 = 2");
+        expected.add("[p2] exited after 6 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatExitsHoldingALockHandsItToTheWaiter() {
+        List<String> lines = new ArrayList<>(List.of("6 r1, $1", "23 r1"));
+        lines.addAll(Collections.nCopies(10, "11 r8"));
+        lines.add("27"); // no release
+        run(Assembler.assemble("forgetful", lines), locker("b", 1, 1));
+
+        List<String> expected = new ArrayList<>(prints(1, 10));
+        expected.add("[p1] exited after 13 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p2] r8 = 2");
+        expected.add("[p2] exited after 5 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatFaultsHoldingALockHandsItToTheWaiter() {
+        // 72 bytes of code; the movmr at 63 reads address -1
+        List<String> lines = new ArrayList<>(List.of("6 r1, $1", "23 r1"));
+        lines.addAll(Collections.nCopies(8, "11 r8"));
+        lines.add("6 r3, $-1");
+        lines.add("8 r4, r3");
+        run(Assembler.assemble("crasher", lines), locker("b", 1, 1));
+
+        List<String> expected = new ArrayList<>(prints(1, 8));
+        expected.add("[p1] fault at eip=0x003f: invalid memory access at address -1");
+        expected.add("[p1] r1=1 r2=0 r3=-1 r4=0 r5=0 r6=0 r7=0 r8=1 r9=72 r10=8264 eip=0x003f sf=0 zf=0");
+        expected.add("[p1] terminated after 11 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p2] r8 = 2");
+        expected.add("[p2] exited after 5 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aCircularWaitIsADeadlockAndTheOsSaysSo() {
+        // p1 takes lock 1 and sleeps 5. p2 takes lock 2, then wants lock 1. p1 wakes, wants lock 2.
+        Program first = program("a", "6 r1, $1", "23 r1", "6 r2, $2", "6 r3, $5", "25 r3", "23 r2", "27");
+        Program second = program("b", "6 r1, $1", "6 r2, $2", "23 r2", "23 r1", "27");
+
+        Kernel kernel = run(first, second);
+
+        assertEquals(List.of("avmOS: halted, every process waits forever: "
+                + "[p1] waits for lock 2 (held by [p2]), [p2] waits for lock 1 (held by [p1])"), console.lines());
+        assertEquals(2, kernel.processCount());
+    }
+
     @Test
     void inputIsReadFromTheConsole() {
         console.withInput(21);

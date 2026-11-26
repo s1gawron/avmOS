@@ -17,4 +17,12 @@ public sealed interface Trap {
     /** The program wants to sleep this many clock cycles (0 = forever). */
     record Sleep(int cycles) implements Trap {
     }
+
+    /** The program wants to own one of the OS locks (AcquireLock). */
+    record AcquireLock(int lock) implements Trap {
+    }
+
+    /** The program gives one of the OS locks back (ReleaseLock). */
+    record ReleaseLock(int lock) implements Trap {
+    }
 }

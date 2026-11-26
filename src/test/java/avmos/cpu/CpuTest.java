@@ -126,6 +126,16 @@ class CpuTest {
     }
 
     @Test
+    void acquireAndReleaseLockAreRequestsToTheOs() {
+        load("6 r1, $10", "23 r1", "24 r1");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.AcquireLock(10), cpu.step(ctx));
+        assertEquals(new Trap.ReleaseLock(10), cpu.step(ctx));
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 

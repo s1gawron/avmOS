@@ -59,6 +59,7 @@ public final class Kernel {
     private final ProcessTable processes = new ProcessTable();
     private final Scheduler scheduler = new Scheduler();
     private final SleepQueue sleepers = new SleepQueue();
+    private final Locks locks = new Locks();
     private Pcb idle;
 
     /** The machine clock: instructions executed so far by all processes. */
@@ -145,6 +146,12 @@ public final class Kernel {
                 if (trap instanceof Trap.Sleep request && sleep(process, request.cycles())) {
                     return TurnEnd.WAITING;
                 }
+                if (trap instanceof Trap.AcquireLock request && acquireLock(process, request.lock())) {
+                    return TurnEnd.WAITING;
+                }
+                if (trap instanceof Trap.ReleaseLock request) {
+                    releaseLock(process, request.lock());
+                }
                 if (trap instanceof Trap.SetPriority request && Pcb.isValidPriority(request.priority())) {
                     // A priority outside 0..31 is ignored, like the spec does with an invalid lock number.
                     process.setPriority(request.priority());
@@ -228,12 +235,47 @@ public final class Kernel {
         return true;
     }
 
+    /**
+     * AcquireLock: if another process owns the lock, this process blocks and leaves the CPU
+     * (one context switch) until the lock is handed to it. The idle process must never block, so
+     * its lock requests are ignored.
+     *
+     * @return true if the process is blocked now
+     */
+    private boolean acquireLock(Pcb process, int number) {
+        if (process == idle || locks.acquire(number, process) != Locks.Acquire.BLOCKED) {
+            return false;
+        }
+        process.countContextSwitch();
+        return true;
+    }
+
+    /**
+     * ReleaseLock: the lock goes to the most important waiter, which becomes ready. If that
+     * waiter is more important than this process, the check after the instruction takes the CPU
+     * away from this process.
+     */
+    private void releaseLock(Pcb process, int number) {
+        if (process == idle) {
+            return;
+        }
+        Pcb next = locks.release(number, process);
+        if (next != null) {
+            scheduler.add(next);
+        }
+    }
+
     /** No process can ever run again. The OS halts and says who is waiting for what. */
     private void reportEveryoneWaitsForever() {
         List<String> waiting = new ArrayList<>();
         for (Pcb process : processes.all()) {
             if (sleepers.sleepsForever(process)) {
                 waiting.add("[p" + process.pid() + "] sleeps forever");
+            }
+            OptionalInt lock = locks.waitingFor(process);
+            if (lock.isPresent()) {
+                waiting.add("[p" + process.pid() + "] waits for lock " + lock.getAsInt()
+                        + " (held by [p" + locks.ownerOf(lock.getAsInt()).pid() + "])");
             }
         }
         console.println("avmOS: halted, every process waits forever: " + String.join(", ", waiting));
@@ -335,13 +377,17 @@ public final class Kernel {
     }
 
     /**
-     * A process ended: its memory goes back to the free list and its PCB is removed. The idle
-     * process must never end. If it does, the OS cannot go on.
+     * A process ended: its locks go to their waiters, its memory goes back to the free list and
+     * its PCB is removed. The idle process must never end. If it does, the OS cannot go on.
      */
     private TurnEnd release(Pcb process) {
         if (process == idle) {
             console.println("avmOS: the idle process ended, halting");
             return TurnEnd.STOPPED;
+        }
+        // A lock held by a dead process would block its waiters forever: hand each one on.
+        for (Pcb next : locks.releaseAll(process)) {
+            scheduler.add(next);
         }
         freeMemory.free(process.memory().start(), process.memory().size());
         processes.remove(process.pid());
