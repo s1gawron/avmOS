@@ -13,8 +13,11 @@ import java.util.List;
  * @param dump      print a hex listing of each assembled program and stop
  * @param maxCycles stop the whole run after this many clock cycles (0 = no limit)
  * @param memoryMap print where each process is loaded and how the free memory looks
+ * @param priorityInheritance a lock owner inherits the priority of its waiters. Off only to see
+ *                            the priority inversion problem it solves.
  */
-public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap) {
+public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap,
+                         boolean priorityInheritance) {
 
     public BootConfig {
         if (memoryBytes <= 0) {
@@ -29,11 +32,12 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         programs = List.copyOf(programs);
     }
 
-    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] <memory bytes> <program1.txt> <program2.txt> ...}. */
+    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] <memory bytes> <program1.txt> <program2.txt> ...}. */
     public static BootConfig parse(String[] args) {
         boolean dump = false;
         int maxCycles = 0;
         boolean memoryMap = false;
+        boolean priorityInheritance = true;
 
         int first = 0;
         while (first < args.length && args[first].startsWith("--")) {
@@ -41,6 +45,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             switch (option) {
                 case "--dump" -> dump = true;
                 case "--memory-map" -> memoryMap = true;
+                case "--no-priority-inheritance" -> priorityInheritance = false;
                 case "--max-cycles" -> {
                     if (first >= args.length) {
                         throw new IllegalArgumentException("--max-cycles needs a value");
@@ -66,7 +71,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             programs.add(program);
         }
 
-        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap);
+        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance);
     }
 
     private static int parseNumber(String what, String text) {

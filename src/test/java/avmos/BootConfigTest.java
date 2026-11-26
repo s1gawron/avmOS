@@ -61,6 +61,12 @@ class BootConfigTest {
     }
 
     @Test
+    void priorityInheritanceIsOnUnlessSwitchedOff() {
+        assertTrue(BootConfig.parse(new String[]{"1024", IDLE}).priorityInheritance());
+        assertFalse(BootConfig.parse(new String[]{"--no-priority-inheritance", "1024", IDLE}).priorityInheritance());
+    }
+
+    @Test
     void rejectsUnknownOption() {
         assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--bogus", "1024", IDLE}));
     }

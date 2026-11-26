@@ -52,6 +52,11 @@ final class SleepQueue {
         return sleepers.stream().anyMatch(sleeper -> sleeper.process() == process && sleeper.wakeAt() == FOREVER);
     }
 
+    /** Takes the process out of the queue (it was terminated). */
+    boolean remove(Pcb process) {
+        return sleepers.removeIf(sleeper -> sleeper.process() == process);
+    }
+
     int size() {
         return sleepers.size();
     }

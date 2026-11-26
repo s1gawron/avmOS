@@ -114,6 +114,20 @@ class SchedulerTest {
     }
 
     @Test
+    void removeTakesAProcessOutOfItsQueue() {
+        Pcb first = pcb(1, 8);
+        Pcb second = pcb(2, 20);
+        scheduler.add(first);
+        scheduler.add(second);
+
+        assertTrue(scheduler.remove(second));
+        assertFalse(scheduler.remove(second));
+
+        assertSame(first, scheduler.next());
+        assertNull(scheduler.next());
+    }
+
+    @Test
     void aProcessInTheQueueIsReady() {
         Pcb process = pcb(1);
         process.setState(ProcessState.RUNNING);

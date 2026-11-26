@@ -4,7 +4,9 @@ import avmos.process.Pcb;
 import avmos.process.ProcessState;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 
 /**
@@ -99,6 +101,49 @@ final class Locks {
             }
         }
         return OptionalInt.empty();
+    }
+
+    /** Takes the process out of every wait queue (it was terminated). */
+    boolean removeWaiter(Pcb process) {
+        boolean removed = false;
+        for (int number = FIRST; number <= LAST; number++) {
+            removed |= locks[number].waiters.remove(process);
+        }
+        return removed;
+    }
+
+    /**
+     * Priority inheritance: works out the priority each process must run with. A lock owner runs
+     * at least at the priority of every process waiting for one of its locks. This is repeated
+     * until nothing changes, so it also goes along chains (H waits for M, M waits for L: L gets
+     * the priority of H). A circular wait cannot loop forever: priorities only go up, and they
+     * stop at 31.
+     *
+     * @return the effective priority of every process in the list
+     */
+    Map<Pcb, Integer> effectivePriorities(List<Pcb> processes) {
+        Map<Pcb, Integer> effective = new HashMap<>();
+        for (Pcb process : processes) {
+            effective.put(process, process.basePriority());
+        }
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int number = FIRST; number <= LAST; number++) {
+                Pcb owner = locks[number].owner;
+                if (owner == null) {
+                    continue;
+                }
+                for (Pcb waiter : locks[number].waiters) {
+                    int waiterPriority = effective.getOrDefault(waiter, waiter.basePriority());
+                    if (waiterPriority > effective.getOrDefault(owner, owner.basePriority())) {
+                        effective.put(owner, waiterPriority);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return effective;
     }
 
     /** The owner of the lock, or {@code null} if the lock is free or the number is invalid. */

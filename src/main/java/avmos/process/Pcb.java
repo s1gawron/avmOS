@@ -20,6 +20,7 @@ public final class Pcb {
     private final CpuContext context;
     private final MemoryBlock memory;
     private ProcessState state = ProcessState.READY;
+    private int basePriority = DEFAULT_PRIORITY;
     private int priority = DEFAULT_PRIORITY;
     private long cycles;
     private long contextSwitches;
@@ -59,15 +60,39 @@ public final class Pcb {
         this.state = state;
     }
 
+    /**
+     * The priority the scheduler uses. It is the process's own priority, or a higher one it
+     * inherited from a process that waits for one of its locks (priority inheritance).
+     */
     public int priority() {
         return priority;
     }
 
+    /** The priority the process asked for (SetPriority), without anything inherited. */
+    public int basePriority() {
+        return basePriority;
+    }
+
+    /** Sets the process's own priority. Anything inherited is dropped until the OS works it out again. */
     public void setPriority(int priority) {
+        checkPriority(priority);
+        this.basePriority = priority;
+        this.priority = priority;
+    }
+
+    /** Priority inheritance: the OS raises the priority, or gives the raise back. Never below the own priority. */
+    public void setEffectivePriority(int priority) {
+        checkPriority(priority);
+        if (priority < basePriority) {
+            throw new IllegalArgumentException("effective priority " + priority + " is below the own priority " + basePriority);
+        }
+        this.priority = priority;
+    }
+
+    private static void checkPriority(int priority) {
         if (!isValidPriority(priority)) {
             throw new IllegalArgumentException("priority must be " + MIN_PRIORITY + ".." + MAX_PRIORITY + ", got " + priority);
         }
-        this.priority = priority;
     }
 
     public static boolean isValidPriority(int priority) {

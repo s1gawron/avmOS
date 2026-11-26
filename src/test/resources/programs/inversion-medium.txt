@@ -1,0 +1,11 @@
+;MEDIUM priority: does not need the lock at all, it only wants the CPU
+6	r2, $10		;r2 = 10
+26	r2		;priority 10
+6	r3, $3		;r3 = 3
+25	r3		;sleep 3 cycles: the high-priority process gets to run first
+11	r8		;long work
+11	r8
+11	r8
+11	r8
+11	r8
+27			;exit

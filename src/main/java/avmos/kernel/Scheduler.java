@@ -41,6 +41,16 @@ final class Scheduler {
         return null;
     }
 
+    /** Takes the process out of its queue. Used when its priority changes or it is terminated. */
+    boolean remove(Pcb process) {
+        for (Deque<Pcb> queue : ready) {
+            if (queue.remove(process)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean hasReady() {
         return hasReadyAtLeast(Pcb.MIN_PRIORITY);
     }

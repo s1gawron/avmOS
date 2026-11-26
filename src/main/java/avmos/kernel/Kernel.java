@@ -25,6 +25,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
 import java.util.stream.Collectors;
 
@@ -155,6 +156,17 @@ public final class Kernel {
                 if (trap instanceof Trap.SetPriority request && Pcb.isValidPriority(request.priority())) {
                     // A priority outside 0..31 is ignored, like the spec does with an invalid lock number.
                     process.setPriority(request.priority());
+                    updatePriorities(); // a lock owner keeps what it inherited
+                }
+                if (trap instanceof Trap.TerminateProcess request) {
+                    Pcb victim = processes.find(request.pid());
+                    if (victim == process) {
+                        console.println(tag + " terminated by " + tag + " after " + stats(process));
+                        return release(process);
+                    }
+                    if (victim != null && process != idle) {
+                        terminate(victim, process);
+                    }
                 }
 
                 // The CPU must always run the most important ready process. A process that just
@@ -247,6 +259,7 @@ public final class Kernel {
             return false;
         }
         process.countContextSwitch();
+        updatePriorities(); // the owner of the lock may inherit this process's priority
         return true;
     }
 
@@ -263,6 +276,42 @@ public final class Kernel {
         if (next != null) {
             scheduler.add(next);
         }
+        updatePriorities(); // the releaser gives back what it inherited for this lock
+    }
+
+    /**
+     * Priority inheritance (spec: "the OS must take into account priority inversion"). A process
+     * that owns a lock runs at least at the priority of the processes waiting for it, until it
+     * releases the lock. Without this, a medium-priority process could keep the CPU from a
+     * low-priority lock owner, and the high-priority waiter would wait for the medium one.
+     * A ready process whose priority changes moves to the queue of its new priority.
+     */
+    private void updatePriorities() {
+        if (!config.priorityInheritance()) {
+            return;
+        }
+        Map<Pcb, Integer> effective = locks.effectivePriorities(processes.all());
+        for (Pcb process : processes.all()) {
+            int priority = effective.get(process);
+            if (priority == process.priority()) {
+                continue;
+            }
+            boolean queued = scheduler.remove(process);
+            process.setEffectivePriority(priority);
+            if (queued) {
+                scheduler.add(process);
+            }
+        }
+    }
+
+    /**
+     * TerminateProcess: any process may end any other one (the spec admits that this is not
+     * safe). The victim may be ready, sleeping or blocked. It is cleaned up like a process that
+     * exits, so its locks go to their waiters.
+     */
+    private void terminate(Pcb victim, Pcb killer) {
+        console.println("[p" + victim.pid() + "] terminated by [p" + killer.pid() + "] after " + stats(victim));
+        endProcess(victim);
     }
 
     /** No process can ever run again. The OS halts and says who is waiting for what. */
@@ -377,25 +426,37 @@ public final class Kernel {
     }
 
     /**
-     * A process ended: its locks go to their waiters, its memory goes back to the free list and
-     * its PCB is removed. The idle process must never end. If it does, the OS cannot go on.
+     * The running process ended (exit, fault, or it terminated itself). The idle process must
+     * never end. If it does, the OS cannot go on.
      */
     private TurnEnd release(Pcb process) {
         if (process == idle) {
             console.println("avmOS: the idle process ended, halting");
             return TurnEnd.STOPPED;
         }
-        // A lock held by a dead process would block its waiters forever: hand each one on.
+        endProcess(process);
+        return TurnEnd.PROCESS_ENDED;
+    }
+
+    /**
+     * Everything the OS must do when a process ends, whatever the reason: take it out of any
+     * queue it is in, hand its locks to their waiters (a lock held by a dead process would block
+     * them forever), free its memory and remove its PCB.
+     */
+    private void endProcess(Pcb process) {
+        scheduler.remove(process);
+        sleepers.remove(process);
+        locks.removeWaiter(process);
         for (Pcb next : locks.releaseAll(process)) {
             scheduler.add(next);
         }
         freeMemory.free(process.memory().start(), process.memory().size());
         processes.remove(process.pid());
+        updatePriorities();
         if (config.memoryMap()) {
             console.println("[p" + process.pid() + "] memory freed " + process.memory());
             printFreeMemory();
         }
-        return TurnEnd.PROCESS_ENDED;
     }
 
     private void printFreeMemory() {

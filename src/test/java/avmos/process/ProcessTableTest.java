@@ -77,6 +77,31 @@ class ProcessTableTest {
     }
 
     @Test
+    void setPrioritySetsTheOwnAndTheEffectivePriority() {
+        Pcb pcb = pcb(1);
+
+        pcb.setPriority(12);
+
+        assertEquals(12, pcb.basePriority());
+        assertEquals(12, pcb.priority());
+    }
+
+    @Test
+    void anInheritedPriorityChangesOnlyTheEffectivePriorityAndNeverGoesBelowTheOwnOne() {
+        Pcb pcb = pcb(1);
+        pcb.setPriority(5);
+
+        pcb.setEffectivePriority(20);
+        assertEquals(20, pcb.priority());
+        assertEquals(5, pcb.basePriority());
+
+        pcb.setEffectivePriority(5); // the inherited priority is given back
+        assertEquals(5, pcb.priority());
+        assertThrows(IllegalArgumentException.class, () -> pcb.setEffectivePriority(4));
+        assertThrows(IllegalArgumentException.class, () -> pcb.setEffectivePriority(32));
+    }
+
+    @Test
     void findsAProcessByPid() {
         Pcb second = pcb(2);
         table.add(pcb(1));

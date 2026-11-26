@@ -64,7 +64,7 @@ A computer starts in one fixed place. The first thing it needs is to know what i
 ```
 $ avmOS
 avmOS: expected a memory size and at least one program file
-usage: avmOS [--dump] [--max-cycles N] [--memory-map] <memory bytes> <program1.txt> <program2.txt> ...
+usage: avmOS [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] <memory bytes> <program1.txt> <program2.txt> ...
 ```
 
 ### In real computers

@@ -75,6 +75,21 @@ class SleepQueueTest {
     }
 
     @Test
+    void removeTakesAProcessOutOfTheQueue() {
+        Pcb timed = pcb(1);
+        Pcb forever = pcb(2);
+        sleepers.add(timed, 10);
+        sleepers.addForever(forever);
+
+        assertTrue(sleepers.remove(timed));
+        assertTrue(sleepers.remove(forever));
+        assertFalse(sleepers.remove(timed));
+
+        assertEquals(0, sleepers.size());
+        assertFalse(sleepers.hasTimedSleepers());
+    }
+
+    @Test
     void hasTimedSleepersIsTrueIfSomebodyWillWakeUp() {
         assertFalse(sleepers.hasTimedSleepers());
 

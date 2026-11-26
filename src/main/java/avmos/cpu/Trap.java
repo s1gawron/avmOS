@@ -25,4 +25,8 @@ public sealed interface Trap {
     /** The program gives one of the OS locks back (ReleaseLock). */
     record ReleaseLock(int lock) implements Trap {
     }
+
+    /** The program wants the process with this id to end (TerminateProcess). */
+    record TerminateProcess(int pid) implements Trap {
+    }
 }

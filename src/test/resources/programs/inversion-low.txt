@@ -1,0 +1,13 @@
+;LOW priority: takes lock 1, lowers itself to 2, then works while it holds the lock
+6	r1, $1		;lock number 1
+23	r1		;take lock 1
+6	r2, $2		;r2 = 2
+26	r2		;priority 2: everybody else runs first
+11	r8		;work while holding the lock
+11	r8
+11	r8
+11	r8
+11	r8
+24	r1		;release lock 1: the high-priority process waits for this
+11	r8		;work after the release
+27			;exit

@@ -29,7 +29,7 @@ class KernelTest {
     }
 
     private static BootConfig config(int memoryBytes, int maxCycles, boolean memoryMap) {
-        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap);
+        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true);
     }
 
     private Kernel run(int memoryBytes, int maxCycles, boolean memoryMap, Program... programs) {
@@ -636,6 +636,79 @@ class KernelTest {
         assertEquals(List.of("avmOS: halted, every process waits forever: "
                 + "[p1] waits for lock 2 (held by [p2]), [p2] waits for lock 1 (held by [p1])"), console.lines());
         assertEquals(2, kernel.processCount());
+    }
+
+    // --- TerminateProcess ---
+
+    @Test
+    void aReadyProcessCanBeTerminated() {
+        Kernel kernel = run(program("killer", "6 r1, $2", "34 r1", "11 r8", "27"), printer("victim", 3));
+
+        assertEquals(List.of(
+                "[p2] terminated by [p1] after 0 clock cycles, 0 context switches, 0 page faults",
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+        assertEquals(0, kernel.processCount());
+        assertEquals(MEMORY, kernel.freeMemoryBytes());
+    }
+
+    @Test
+    void aSleepingProcessCanBeTerminatedAndLeavesTheSleepQueue() {
+        // if p1 stayed in the sleep queue, idle would run until clock 102
+        run(program("sleeper", "6 r1, $100", "25 r1", "27"),
+                program("killer", "6 r1, $1", "34 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] terminated by [p2] after 2 clock cycles, 1 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "[p2] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aBlockedProcessCanBeTerminatedAndLeavesTheWaitQueue() {
+        // p1 holds lock 1 when its quantum ends after 8 prints; p2 blocks on it; p1 kills p2
+        List<String> lines = new ArrayList<>(List.of("6 r1, $1", "23 r1"));
+        lines.addAll(Collections.nCopies(8, "11 r8"));
+        lines.addAll(List.of("6 r2, $2", "34 r2", "24 r1", "27"));
+
+        run(Assembler.assemble("owner", lines), locker("waiter", 1, 1));
+
+        List<String> expected = new ArrayList<>(prints(1, 8));
+        expected.add("[p2] terminated by [p1] after 2 clock cycles, 1 context switches, 0 page faults");
+        expected.add("[p1] exited after 14 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void terminatingALockOwnerHandsTheLockToItsWaiter() {
+        // p1 takes lock 1 and sleeps forever, p2 blocks on lock 1, p3 terminates p1
+        run(program("owner", "6 r1, $1", "23 r1", "6 r2, $0", "25 r2", "27"),
+                locker("waiter", 1, 1),
+                program("killer", "6 r1, $1", "34 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] terminated by [p3] after 4 clock cycles, 1 context switches, 0 page faults",
+                "[p3] r8 = 3",
+                "[p3] exited after 4 clock cycles, 0 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "[p2] exited after 5 clock cycles, 1 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aProcessCanTerminateItself() {
+        run(program("quitter", "34 r8", "11 r8", "27")); // r8 holds its own pid
+
+        assertEquals(List.of("[p1] terminated by [p1] after 1 clock cycles, 0 context switches, 0 page faults"),
+                console.lines());
+    }
+
+    @Test
+    void terminatingAPidThatDoesNotExistOrTheIdleProcessDoesNothing() {
+        run(program("a", "6 r1, $0", "34 r1", "6 r1, $99", "34 r1", "6 r1, $-1", "34 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 8 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
     @Test

@@ -33,7 +33,7 @@ class GoldenOutputTest {
         Path source = programDirectory.resolve(name + ".txt");
         Program program = Assembler.assemble(name, Files.readAllLines(source));
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false);
+        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true);
 
         new Kernel(config, console).run(List.of(program));
 
@@ -54,17 +54,40 @@ class GoldenOutputTest {
     /** Runs several sample programs together in 64 KB of memory. */
     private static void assertGoldenRun(String expected, boolean memoryMap, String... samples) throws IOException {
         List<Path> sources = new ArrayList<>();
-        List<Program> programs = new ArrayList<>();
         for (String sample : samples) {
-            Path source = SAMPLES.resolve(sample + ".txt");
-            sources.add(source);
+            sources.add(SAMPLES.resolve(sample + ".txt"));
+        }
+        assertGoldenRun(expected, memoryMap, true, sources);
+    }
+
+    /** Runs several programs together in 64 KB of memory. */
+    private static void assertGoldenRun(String expected, boolean memoryMap, boolean priorityInheritance,
+                                        List<Path> sources) throws IOException {
+        List<Program> programs = new ArrayList<>();
+        for (Path source : sources) {
             programs.add(Assembler.assemble(source.getFileName().toString(), Files.readAllLines(source)));
         }
         FakeConsole console = new FakeConsole();
+        BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance);
 
-        new Kernel(new BootConfig(65536, sources, false, 0, memoryMap), console).run(programs);
+        new Kernel(config, console).run(programs);
 
         assertEquals(Files.readString(EXPECTED.resolve(expected + ".out")), console.output());
+    }
+
+    private static final List<Path> INVERSION = List.of(
+            TEST_PROGRAMS.resolve("inversion-low.txt"),
+            TEST_PROGRAMS.resolve("inversion-medium.txt"),
+            TEST_PROGRAMS.resolve("inversion-high.txt"));
+
+    @Test
+    void priorityInheritanceLetsTheHighPriorityProcessFinishFirst() throws IOException {
+        assertGoldenRun("inversion", false, true, INVERSION);
+    }
+
+    @Test
+    void withoutPriorityInheritanceTheMediumProcessDelaysTheHighOne() throws IOException {
+        assertGoldenRun("inversion-no-inheritance", false, false, INVERSION);
     }
 
     @Test

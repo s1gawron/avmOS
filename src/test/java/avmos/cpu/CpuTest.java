@@ -136,6 +136,15 @@ class CpuTest {
     }
 
     @Test
+    void terminateProcessIsARequestToTheOs() {
+        load("6 r1, $3", "34 r1");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.TerminateProcess(3), cpu.step(ctx));
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 

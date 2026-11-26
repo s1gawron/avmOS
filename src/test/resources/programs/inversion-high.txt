@@ -1,0 +1,9 @@
+;HIGH priority: needs lock 1, which the low-priority process holds
+6	r2, $20		;r2 = 20
+26	r2		;priority 20
+6	r1, $1		;lock number 1
+23	r1		;take lock 1: it is held by the low-priority process, so this process blocks
+11	r8		;work with the lock
+11	r8
+24	r1		;release lock 1
+27			;exit

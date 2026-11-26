@@ -116,6 +116,9 @@ public final class Cpu {
             case RELEASELOCK -> {
                 return new Trap.ReleaseLock(ctx.get(operands[0]));
             }
+            case TERMINATEPROCESS -> {
+                return new Trap.TerminateProcess(ctx.get(operands[0]));
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }

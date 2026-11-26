@@ -1,0 +1,16 @@
+[p2] r8 = 2
+[p2] r8 = 2
+[p2] r8 = 2
+[p2] r8 = 2
+[p2] r8 = 2
+[p2] exited after 10 clock cycles, 1 context switches, 0 page faults
+[p1] r8 = 1
+[p1] r8 = 1
+[p1] r8 = 1
+[p1] r8 = 1
+[p1] r8 = 1
+[p3] r8 = 3
+[p3] r8 = 3
+[p3] exited after 8 clock cycles, 1 context switches, 0 page faults
+[p1] r8 = 1
+[p1] exited after 12 clock cycles, 2 context switches, 0 page faults
