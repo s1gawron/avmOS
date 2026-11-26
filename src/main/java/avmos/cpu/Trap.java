@@ -29,4 +29,12 @@ public sealed interface Trap {
     /** The program wants the process with this id to end (TerminateProcess). */
     record TerminateProcess(int pid) implements Trap {
     }
+
+    /** The program signals one of the OS events (SignalEvent). */
+    record SignalEvent(int event) implements Trap {
+    }
+
+    /** The program waits until one of the OS events is signaled (WaitEvent). */
+    record WaitEvent(int event) implements Trap {
+    }
 }

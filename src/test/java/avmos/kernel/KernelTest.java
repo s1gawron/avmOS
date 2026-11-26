@@ -711,6 +711,107 @@ class KernelTest {
                 "[p1] exited after 8 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
+    // --- events ---
+
+    @Test
+    void aWaiterBlocksUntilAnotherProcessSignalsTheEvent() {
+        run(program("waiter", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("signaler", "11 r8", "6 r1, $1", "30 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p2] r8 = 2",
+                "[p2] r8 = 2", // same priority: the signaler goes on, the waiter is ready now
+                "[p2] exited after 5 clock cycles, 0 context switches, 0 page faults",
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 1 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aSignalWithNobodyWaitingIsKeptAndTheNextWaitPasses() {
+        run(program("signaler", "6 r1, $1", "30 r1", "27"),
+                program("waiter", "6 r1, $1", "31 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] exited after 3 clock cycles, 0 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "[p2] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aSignalWakesEveryWaiter() {
+        run(program("a", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("b", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("signaler", "6 r1, $1", "30 r1", "27"));
+
+        assertEquals(List.of(
+                "[p3] exited after 3 clock cycles, 0 context switches, 0 page faults",
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 1 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "[p2] exited after 4 clock cycles, 1 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void theWaitersUseUpTheSignalSoALaterWaitBlocks() {
+        // p4 waits after p3's signal woke p1 and p2: the event is not signaled any more
+        run(program("a", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("b", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("signaler", "6 r1, $1", "30 r1", "27"),
+                program("late", "6 r1, $1", "31 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p3] exited after 3 clock cycles, 0 context switches, 0 page faults",
+                "[p1] r8 = 1",
+                "[p1] exited after 4 clock cycles, 1 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "[p2] exited after 4 clock cycles, 1 context switches, 0 page faults",
+                "avmOS: halted, every process waits forever: [p4] waits for event 1"), console.lines());
+    }
+
+    @Test
+    void anEventIsAFlagNotACounterTwoSignalsLetOneWaitThrough() {
+        run(program("signaler", "6 r1, $1", "30 r1", "30 r1", "27"),
+                program("waiter", "6 r1, $1", "31 r1", "11 r8", "31 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults",
+                "[p2] r8 = 2",
+                "avmOS: halted, every process waits forever: [p2] waits for event 1"), console.lines());
+    }
+
+    @Test
+    void eventNumbersOutside1To10DoNothing() {
+        run(program("a", "6 r1, $0", "30 r1", "31 r1", "6 r1, $11", "30 r1", "31 r1", "11 r8", "27"));
+
+        assertEquals(List.of(
+                "[p1] r8 = 1",
+                "[p1] exited after 8 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aWokenWaiterWithAHigherPriorityTakesTheCpuFromTheSignaler() {
+        run(program("important", "6 r2, $20", "26 r2", "6 r1, $1", "31 r1", "11 r8", "27"),
+                program("signaler", "6 r1, $1", "30 r1", "11 r8", "11 r8", "11 r8", "27"));
+
+        List<String> expected = new ArrayList<>();
+        expected.add("[p1] r8 = 1");
+        expected.add("[p1] exited after 6 clock cycles, 1 context switches, 0 page faults");
+        expected.addAll(prints(2, 3));
+        expected.add("[p2] exited after 6 clock cycles, 1 context switches, 0 page faults");
+        assertEquals(expected, console.lines());
+    }
+
+    @Test
+    void aProcessThatWaitsForAnEventCanBeTerminated() {
+        Kernel kernel = run(program("waiter", "6 r1, $1", "31 r1", "27"),
+                program("killer", "6 r1, $1", "34 r1", "27"));
+
+        assertEquals(List.of(
+                "[p1] terminated by [p2] after 2 clock cycles, 1 context switches, 0 page faults",
+                "[p2] exited after 3 clock cycles, 0 context switches, 0 page faults"), console.lines());
+        assertEquals(0, kernel.processCount());
+    }
+
     @Test
     void inputIsReadFromTheConsole() {
         console.withInput(21);

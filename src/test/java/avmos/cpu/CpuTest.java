@@ -145,6 +145,16 @@ class CpuTest {
     }
 
     @Test
+    void signalAndWaitEventAreRequestsToTheOs() {
+        load("6 r1, $4", "30 r1", "31 r1");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.SignalEvent(4), cpu.step(ctx));
+        assertEquals(new Trap.WaitEvent(4), cpu.step(ctx));
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 

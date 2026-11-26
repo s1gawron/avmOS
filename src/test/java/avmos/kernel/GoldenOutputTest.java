@@ -81,6 +81,16 @@ class GoldenOutputTest {
             TEST_PROGRAMS.resolve("inversion-high.txt"));
 
     @Test
+    void aWaiterBlocksUntilTheEventIsSignaled() throws IOException {
+        assertGoldenRun("events-wait-first", false, "scott10", "scott09");
+    }
+
+    @Test
+    void aSignalWithNobodyWaitingIsKeptForTheNextWait() throws IOException {
+        assertGoldenRun("events-signal-first", false, "scott09", "scott10");
+    }
+
+    @Test
     void priorityInheritanceLetsTheHighPriorityProcessFinishFirst() throws IOException {
         assertGoldenRun("inversion", false, true, INVERSION);
     }

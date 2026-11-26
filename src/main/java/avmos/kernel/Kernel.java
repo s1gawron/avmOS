@@ -61,6 +61,7 @@ public final class Kernel {
     private final Scheduler scheduler = new Scheduler();
     private final SleepQueue sleepers = new SleepQueue();
     private final Locks locks = new Locks();
+    private final Events events = new Events();
     private Pcb idle;
 
     /** The machine clock: instructions executed so far by all processes. */
@@ -152,6 +153,15 @@ public final class Kernel {
                 }
                 if (trap instanceof Trap.ReleaseLock request) {
                     releaseLock(process, request.lock());
+                }
+                if (trap instanceof Trap.WaitEvent request && waitEvent(process, request.event())) {
+                    return TurnEnd.WAITING;
+                }
+                if (trap instanceof Trap.SignalEvent request && process != idle) {
+                    // every waiter becomes ready; one that is more important takes the CPU below
+                    for (Pcb woken : events.signal(request.event())) {
+                        scheduler.add(woken);
+                    }
                 }
                 if (trap instanceof Trap.SetPriority request && Pcb.isValidPriority(request.priority())) {
                     // A priority outside 0..31 is ignored, like the spec does with an invalid lock number.
@@ -264,6 +274,21 @@ public final class Kernel {
     }
 
     /**
+     * WaitEvent: if the event is not signaled, the process blocks and leaves the CPU (one context
+     * switch) until another process signals it. The idle process must never block, so its event
+     * requests are ignored.
+     *
+     * @return true if the process is blocked now
+     */
+    private boolean waitEvent(Pcb process, int number) {
+        if (process == idle || events.waitFor(number, process) != Events.Wait.BLOCKED) {
+            return false;
+        }
+        process.countContextSwitch();
+        return true;
+    }
+
+    /**
      * ReleaseLock: the lock goes to the most important waiter, which becomes ready. If that
      * waiter is more important than this process, the check after the instruction takes the CPU
      * away from this process.
@@ -325,6 +350,10 @@ public final class Kernel {
             if (lock.isPresent()) {
                 waiting.add("[p" + process.pid() + "] waits for lock " + lock.getAsInt()
                         + " (held by [p" + locks.ownerOf(lock.getAsInt()).pid() + "])");
+            }
+            OptionalInt event = events.waitingFor(process);
+            if (event.isPresent()) {
+                waiting.add("[p" + process.pid() + "] waits for event " + event.getAsInt());
             }
         }
         console.println("avmOS: halted, every process waits forever: " + String.join(", ", waiting));
@@ -447,6 +476,7 @@ public final class Kernel {
         scheduler.remove(process);
         sleepers.remove(process);
         locks.removeWaiter(process);
+        events.removeWaiter(process);
         for (Pcb next : locks.releaseAll(process)) {
             scheduler.add(next);
         }

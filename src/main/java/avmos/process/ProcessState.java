@@ -8,6 +8,6 @@ public enum ProcessState {
     RUNNING,
     /** Not ready until its wake-up time, or never (sleep 0). */
     SLEEPING,
-    /** Waiting for a lock that another process owns. */
+    /** Waiting for a lock that another process owns, or for an event. */
     BLOCKED
 }

@@ -119,6 +119,12 @@ public final class Cpu {
             case TERMINATEPROCESS -> {
                 return new Trap.TerminateProcess(ctx.get(operands[0]));
             }
+            case SIGNALEVENT -> {
+                return new Trap.SignalEvent(ctx.get(operands[0]));
+            }
+            case WAITEVENT -> {
+                return new Trap.WaitEvent(ctx.get(operands[0]));
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }
