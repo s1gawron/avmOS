@@ -56,6 +56,15 @@ class HeapTest {
     }
 
     @Test
+    void theHeapStopsAtItsEnd() {
+        Heap small = new Heap(100, 120); // room for 20 bytes
+
+        assertEquals(Optional.of(new MemoryBlock(100, 16)), small.allocate(16));
+        assertEquals(Optional.empty(), small.allocate(8));
+        assertEquals(Optional.of(new MemoryBlock(116, 4)), small.allocate(4));
+    }
+
+    @Test
     void onlyTheStartOfABlockCanBeFreedAndOnlyOnce() {
         heap.allocate(8);
 

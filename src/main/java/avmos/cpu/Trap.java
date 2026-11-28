@@ -45,4 +45,8 @@ public sealed interface Trap {
     /** The program gives back the block that starts at {@code address} (FreeMemory). */
     record FreeMemory(int address) implements Trap {
     }
+
+    /** The program wants shared region {@code region}; its address (or 0) goes into {@code register} (MapSharedMem). */
+    record MapSharedMem(int region, int register) implements Trap {
+    }
 }

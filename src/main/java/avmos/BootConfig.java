@@ -17,7 +17,7 @@ import java.util.List;
  * @param memoryMap print where each process is loaded and how the free memory looks
  * @param priorityInheritance a lock owner inherits the priority of its waiters. Off only to see
  *                            the priority inversion problem it solves.
- * @param pageSize  bytes per page and per frame: a power of two, at least 4
+ * @param pageSize  bytes per page and per frame: a power of two from 4 to 65536
  * @param pageReplacement how a victim page is chosen when no frame is free
  */
 public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap,
@@ -25,6 +25,8 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
 
     /** The spec: "Page size for the page tables can be set to 4 bytes or taken as an input". */
     public static final int DEFAULT_PAGE_SIZE = 4;
+    /** Bigger pages would make the OS memory of the shared regions big (10 regions of at least one page). */
+    public static final int MAX_PAGE_SIZE = 65536;
 
     public BootConfig {
         if (memoryBytes <= 0) {
@@ -37,8 +39,9 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             throw new IllegalArgumentException("--max-cycles must not be negative, got " + maxCycles);
         }
         // a power of two: the page number is the high bits of an address, the offset the low bits
-        if (pageSize < 4 || Integer.bitCount(pageSize) != 1) {
-            throw new IllegalArgumentException("--page-size must be a power of two, at least 4, got " + pageSize);
+        if (pageSize < 4 || pageSize > MAX_PAGE_SIZE || Integer.bitCount(pageSize) != 1) {
+            throw new IllegalArgumentException("--page-size must be a power of two from 4 to " + MAX_PAGE_SIZE
+                    + ", got " + pageSize);
         }
         if (pageReplacement == null) {
             throw new IllegalArgumentException("a page replacement policy is required");

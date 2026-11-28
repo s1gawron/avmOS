@@ -24,8 +24,13 @@ public final class Heap {
 
     /** @param after the first address after the stack: the heap starts there, rounded up to a word */
     public Heap(int after) {
+        this(after, Integer.MAX_VALUE);
+    }
+
+    /** @param end the first address the heap may not use (the shared regions start there) */
+    public Heap(int after, int end) {
         this.start = (int) align(after);
-        this.free = new FreeList(start, Integer.MAX_VALUE - start);
+        this.free = new FreeList(start, end - start);
     }
 
     public int start() {
@@ -42,7 +47,7 @@ public final class Heap {
             return Optional.empty();
         }
         long rounded = align(size);
-        if (rounded > Integer.MAX_VALUE - start) {
+        if (rounded > Integer.MAX_VALUE) {
             return Optional.empty();
         }
         OptionalInt address = free.allocate((int) rounded);

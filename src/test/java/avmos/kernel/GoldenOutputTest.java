@@ -50,7 +50,7 @@ class GoldenOutputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03", "scott13"})
+    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03", "scott13", "scott11", "scott12"})
     void sampleProgramsMatchTheExpectedFile(String name) throws IOException {
         assertGolden(SAMPLES, name, 0);
     }
@@ -60,7 +60,7 @@ class GoldenOutputTest {
         List<Arguments> cases = new ArrayList<>();
         for (int pageSize : new int[]{4, 64, 4096}) {
             for (String sample : List.of("scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07",
-                    "idle-n", "prog03", "scott13")) {
+                    "idle-n", "prog03", "scott13", "scott11", "scott12")) {
                 cases.add(Arguments.of(SAMPLES, sample, pageSize));
             }
             for (String program : List.of("layout", "memory", "segfault", "recursion", "overflow", "underflow",
@@ -127,6 +127,16 @@ class GoldenOutputTest {
         new Kernel(config, console).run(List.of(program));
 
         assertEquals(Files.readString(EXPECTED.resolve("swap.out")), console.output());
+    }
+
+    @Test
+    void oneProgramWritesSharedMemoryTheOtherReadsItAfterTheEvent() throws IOException {
+        assertGoldenRun("scott11-scott12", false, "scott11", "scott12");
+    }
+
+    @Test
+    void theReaderWaitsForTheEventAlsoWhenItIsLoadedFirst() throws IOException {
+        assertGoldenRun("scott12-scott11", false, "scott12", "scott11");
     }
 
     @Test

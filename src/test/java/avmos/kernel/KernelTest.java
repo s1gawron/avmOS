@@ -385,6 +385,78 @@ class KernelTest {
                 "[p1] exited after 6 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
 
+    // --- shared memory ---
+
+    @Test
+    void sharedMemoryKeepsItsContentAfterTheWriterHasEnded() {
+        run(program("writer", "6 r1, $1", "29 r1, r2", "6 r3, $42", "9 r2, r3", "27"),
+                program("reader", "6 r1, $1", "29 r1, r2", "12 r2", "27"));
+
+        assertEquals(List.of(
+                "[p1] exited after 5 clock cycles, 0 context switches, 0 page faults",
+                "[p2] [1073741824] = 42",
+                "[p2] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aRegionNumberOutside1To10GivesZero() {
+        run(program("a", "6 r2, $5", "6 r3, $5", "6 r1, $0", "29 r1, r2", "6 r1, $11", "29 r1, r3", "11 r2", "11 r3",
+                "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 0",
+                "[p1] r3 = 0",
+                "[p1] exited after 9 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void mappingARegionTwiceGivesTheSameAddressAndEveryRegionHasItsOwn() {
+        run(program("a", "6 r1, $2", "29 r1, r2", "29 r1, r3", "6 r1, $10", "29 r1, r4", "11 r2", "11 r3", "11 r4",
+                "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 1090519040",
+                "[p1] r3 = 1090519040",
+                "[p1] r4 = 1224736768",
+                "[p1] exited after 9 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aRegionIsExactly10000Bytes() {
+        // 47 bytes of code. [region + 9996] is the last word, [region + 9997] runs past the end
+        run(program("a", "6 r1, $1", "29 r1, r2", "2 r2, $9996", "12 r2", "2 r2, $1", "12 r2", "27"));
+
+        assertEquals(List.of(
+                "[p1] [1073751820] = 0",
+                "[p1] fault at eip=0x0029: invalid memory access at address 1073751821",
+                "[p1] r1=1 r2=1073751821 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=47 r10=8239 eip=0x0029 sf=0 zf=0",
+                "[p1] terminated after 5 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aRegionThatIsNotMappedCannotBeUsed() {
+        run(program("a", "6 r1, $1073741824", "12 r1", "27"));
+
+        assertEquals(List.of(
+                "[p1] fault at eip=0x0009: invalid memory access at address 1073741824",
+                "[p1] r1=1073741824 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=15 r10=8207 eip=0x0009 sf=0 zf=0",
+                "[p1] terminated after 1 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void theMemoryMapShowsTheMappingAndTheSharedFramesAreNotThoseOfTheProcess() {
+        runWithPages(MEMORY, 4096, program("a", "6 r1, $3", "29 r1, r2", "27"));
+
+        assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8211 bytes (19 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..3",
+                "memory: free frames 3..16 (13 of 16)",
+                "[p1] shared region 3 mapped at 1107296256..1107306256",
+                "[p1] exited after 3 clock cycles, 0 context switches, 0 page faults",
+                "[p1] memory freed: frames 0..3",
+                "memory: free frames 0..16 (16 of 16)"), console.lines());
+    }
+
     // --- scheduling ---
 
     /** A program that prints r8 (its pid) {@code prints} times and then exits. */

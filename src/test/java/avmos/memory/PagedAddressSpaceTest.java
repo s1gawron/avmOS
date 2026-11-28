@@ -135,7 +135,7 @@ class PagedAddressSpaceTest {
         PageTable pages = table(5, 2, 9, 3);
         Heap heap = new Heap(8);
         heap.allocate(4); // 8..12, page 2
-        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap);
+        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap, null);
 
         withHeap.writeInt(8, 0x01020304);
         assertEquals(0x01020304, withHeap.readInt(8));
@@ -150,7 +150,7 @@ class PagedAddressSpaceTest {
         PageTable pages = table(5, 2, 9);
         Heap heap = new Heap(8);
         int block = heap.allocate(4).orElseThrow().start();
-        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap);
+        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap, null);
 
         heap.free(block);
 
@@ -191,5 +191,54 @@ class PagedAddressSpaceTest {
 
         assertEquals(1, fault.page());
         assertFalse(holes.isReferenced(0)); // the access did not happen, so nothing is marked
+    }
+
+    // --- shared regions ---
+
+    /** A process with an 8-byte base region (pages 0 and 1) that maps shared region 1. */
+    private static AddressSpace withRegion1(PhysicalMemory physical, SharedMemory shared) {
+        PageTable pages = table(5, 2);
+        int firstPage = SharedMemory.address(1) / 4;
+        for (int index = 0; index < shared.pagesPerRegion(); index++) {
+            pages.mapShared(firstPage + index, shared.frame(1, index));
+        }
+        return new PagedAddressSpace(physical, pages, 4, 8, null, shared);
+    }
+
+    @Test
+    void twoProcessesThatMapTheSameRegionSeeTheSameBytes() {
+        SharedMemory shared = new SharedMemory(4);
+        AddressSpace first = withRegion1(new PhysicalMemory(64), shared);
+        AddressSpace second = withRegion1(new PhysicalMemory(64), shared);
+        int region = SharedMemory.address(1);
+
+        first.writeInt(region + 100, 99);
+
+        assertEquals(99, second.readInt(region + 100));
+        assertEquals(99, shared.memory().readInt(100)); // region 1 starts at frame 0 of the shared memory
+    }
+
+    @Test
+    void aRegionIsExactly10000BytesEvenIfItsLastPageIsBigger() {
+        SharedMemory shared = new SharedMemory(4096); // 3 pages = 12288 bytes for 10000
+        PageTable pages = new PageTable(0);
+        int firstPage = SharedMemory.address(1) / 4096;
+        for (int index = 0; index < 3; index++) {
+            pages.mapShared(firstPage + index, shared.frame(1, index));
+        }
+        AddressSpace space = new PagedAddressSpace(new PhysicalMemory(4096), pages, 4096, 0, null, shared);
+        int region = SharedMemory.address(1);
+
+        space.writeInt(region + 9996, 1);
+        assertThrows(MemoryFault.class, () -> space.readInt(region + 9997));
+        assertThrows(MemoryFault.class, () -> space.readByte(region + 10000));
+    }
+
+    @Test
+    void aRegionThatIsNotMappedCannotBeUsed() {
+        SharedMemory shared = new SharedMemory(4);
+        AddressSpace space = withRegion1(new PhysicalMemory(64), shared);
+
+        assertThrows(MemoryFault.class, () -> space.readByte(SharedMemory.address(2)));
     }
 }

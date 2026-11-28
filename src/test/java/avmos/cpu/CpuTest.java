@@ -175,6 +175,24 @@ class CpuTest {
     }
 
     @Test
+    void mapSharedMemIsARequestToTheOs() {
+        load("6 r1, $3", "29 r1, r6");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.MapSharedMem(3, 6), cpu.step(ctx)); // the OS puts the address into r6
+    }
+
+    @Test
+    void mapSharedMemWithABadResultRegisterFaultsBeforeTheOsDoesAnything() {
+        memory.write(0, new byte[]{29, 1, 0, 0, 0, 12, 0, 0, 0}); // mapsharedmem r1, r12
+
+        Fault fault = assertThrows(Fault.class, () -> cpu.step(ctx));
+
+        assertEquals("invalid register r12", fault.getMessage());
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 
@@ -199,16 +217,6 @@ class CpuTest {
         ctx.setEip(1000);
 
         assertThrows(Fault.class, () -> cpu.step(ctx));
-    }
-
-    @Test
-    void anInstructionThatIsNotImplementedYetFaults() {
-        load("29 r1, r2"); // mapsharedmem: comes with shared memory
-
-        Fault fault = assertThrows(Fault.class, () -> cpu.step(ctx));
-
-        assertEquals("opcode mapsharedmem is not implemented yet", fault.getMessage());
-        assertEquals(0, ctx.eip()); // a fault during execution also reports the faulting instruction
     }
 
     @Test

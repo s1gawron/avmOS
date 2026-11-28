@@ -83,6 +83,13 @@ class BootConfigTest {
     }
 
     @Test
+    void thePageSizeIsAtMost65536() {
+        assertEquals(65536, BootConfig.parse(new String[]{"--page-size", "65536", "1024", IDLE}).pageSize());
+        assertThrows(IllegalArgumentException.class,
+                () -> BootConfig.parse(new String[]{"--page-size", "131072", "1024", IDLE}));
+    }
+
+    @Test
     void pageReplacementIsClockUnlessFifoIsChosen() {
         assertEquals(PageReplacement.CLOCK, BootConfig.parse(new String[]{"1024", IDLE}).pageReplacement());
         assertEquals(PageReplacement.FIFO,

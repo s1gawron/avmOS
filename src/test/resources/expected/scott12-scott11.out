@@ -1,0 +1,8 @@
+[p1] r2 = 1073741824
+[p2] r2 = 1073741824
+[p2] exited after 19 clock cycles, 0 context switches, 0 page faults
+[p1] [1073741824] = 99
+[p1] [1073741828] = 99
+[p1] [1073741832] = 99
+[p1] [1073741836] = 99
+[p1] exited after 14 clock cycles, 1 context switches, 0 page faults

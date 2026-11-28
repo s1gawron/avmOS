@@ -1,0 +1,2 @@
+[p1] r2 = 1073741824
+avmOS: halted, every process waits forever: [p1] waits for event 1

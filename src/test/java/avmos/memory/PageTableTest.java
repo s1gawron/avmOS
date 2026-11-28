@@ -115,6 +115,34 @@ class PageTableTest {
     }
 
     @Test
+    void onlyTheUsedPartsOfTheAddressSpaceGetASecondLevelTable() {
+        PageTable table = new PageTable(3);
+        assertEquals(0, table.secondLevelTables());
+
+        table.map(0, 1);
+        table.map(1023, 2);   // the same second-level table
+        table.map(1 << 28, 3); // a page near 1 GiB with pages of 4 bytes: one more table, not millions of entries
+
+        assertEquals(2, table.secondLevelTables());
+        assertEquals(3, table.frameOf(1 << 28));
+        assertEquals((1 << 28) + 1, table.pageCount());
+    }
+
+    @Test
+    void sharedPagesAreMarkedAndNotListedWithTheFramesOfTheProcess() {
+        PageTable table = new PageTable(2);
+        table.map(0, 4);
+        table.mapShared(1, 0); // frame 0 of the shared memory, not of the process memory
+
+        assertTrue(table.isShared(1));
+        assertFalse(table.isShared(0));
+        assertEquals(List.of(4), table.frames());
+
+        table.unmap(1);
+        assertFalse(table.isShared(1));
+    }
+
+    @Test
     void negativePagesFramesAndSizesAreErrors() {
         PageTable table = new PageTable(2);
 

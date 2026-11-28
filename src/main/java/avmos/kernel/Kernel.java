@@ -18,6 +18,7 @@ import avmos.memory.PageTable;
 import avmos.memory.PagedAddressSpace;
 import avmos.memory.PhysicalMemory;
 import avmos.memory.ProcessLayout;
+import avmos.memory.SharedMemory;
 import avmos.process.Pcb;
 import avmos.process.ProcessState;
 import avmos.process.ProcessTable;
@@ -61,6 +62,7 @@ public final class Kernel {
     private final Cpu cpu;
     private final PhysicalMemory memory;
     private final Pager pager;
+    private final SharedMemory shared;
     private final ProcessTable processes = new ProcessTable();
     private final Scheduler scheduler = new Scheduler();
     private final SleepQueue sleepers = new SleepQueue();
@@ -88,6 +90,7 @@ public final class Kernel {
         // the memory is cut into frames; bytes after the last whole frame are not used
         this.pager = new Pager(memory, config.pageSize(), config.pageReplacement(),
                 Path.of(System.getProperty("java.io.tmpdir")));
+        this.shared = new SharedMemory(config.pageSize());
     }
 
     public void run(List<Program> programs) {
@@ -171,6 +174,9 @@ public final class Kernel {
                 }
                 if (trap instanceof Trap.FreeMemory request) {
                     freeMemory(process, request.address());
+                }
+                if (trap instanceof Trap.MapSharedMem request) {
+                    context.set(request.register(), mapShared(process, request.region()));
                 }
                 if (trap instanceof Trap.SignalEvent request && process != idle) {
                     // every waiter becomes ready; one that is more important takes the CPU below
@@ -464,8 +470,8 @@ public final class Kernel {
         ProcessLayout layout = new ProcessLayout(program.code().length);
         int pages = pagesFor(layout);
         PageTable table = new PageTable(pages);
-        Heap heap = new Heap(layout.size());
-        PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size(), heap);
+        Heap heap = new Heap(layout.size(), SharedMemory.BASE);
+        PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size(), heap, shared);
         CpuContext context = newContext(pid, space, layout);
         Pcb process = new Pcb(program.name(), context, table, heap);
         int missing = pager.load(process, pages, program.code());
@@ -559,6 +565,26 @@ public final class Kernel {
         if (config.memoryMap()) {
             console.println("[p" + process.pid() + "] " + text);
         }
+    }
+
+    /**
+     * MapSharedMem: puts the frames of the shared region into the page table of the process, at
+     * the address the region has in every process. Its pages are always in memory and are never
+     * freed when the process ends: they belong to the OS. Mapping a region again changes nothing.
+     *
+     * @return the address of the region, or 0 for a number outside 1..10
+     */
+    private int mapShared(Pcb process, int region) {
+        if (process == idle || !SharedMemory.isValid(region)) {
+            return 0;
+        }
+        MemoryBlock range = SharedMemory.range(region);
+        int firstPage = range.start() / config.pageSize();
+        for (int index = 0; index < shared.pagesPerRegion(); index++) {
+            process.pageTable().mapShared(firstPage + index, shared.frame(region, index));
+        }
+        mapLine(process, "shared region " + region + " mapped at " + range);
+        return range.start();
     }
 
     /** Pages needed for the process: the last one may be only partly used (internal fragmentation). */

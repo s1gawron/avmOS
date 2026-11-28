@@ -132,10 +132,15 @@ public final class Cpu {
             case FREEMEMORY -> {
                 return new Trap.FreeMemory(ctx.get(operands[0]));
             }
+            case MAPSHAREDMEM -> {
+                ctx.get(operands[1]); // rejects a bad result register before the OS does anything
+                return new Trap.MapSharedMem(ctx.get(operands[0]), operands[1]);
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }
-            default -> throw new Fault("opcode " + opcode.mnemonic() + " is not implemented yet");
+            // every opcode has a case above: this only happens if a new one is added without one
+            default -> throw new IllegalStateException("opcode " + opcode.mnemonic() + " has no implementation");
         }
         return null;
     }
