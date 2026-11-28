@@ -1,0 +1,10 @@
+;Demand paging with 2 frames of 4096 bytes (run with --page-size 4096 and 8192 bytes of memory).
+;The code is 48 bytes: the process needs 8240 bytes = 3 pages, so one page is never in memory.
+6	r1, $5000	;an address in page 1
+6	r2, $7		;r2 = 7
+9	r1, r2		;[5000] = 7: page 1 is in memory, now it is dirty
+5	$9		;push 9: the stack top is in page 2 -> page fault, page 1 goes to the swap file
+12	r1		;print [5000]: page 1 -> page fault, page 2 goes out, page 1 comes back
+35	r3		;pop: page 2 -> page fault, page 1 is clean, so it is not written again
+11	r3		;print r3
+27			;exit

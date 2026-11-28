@@ -1,5 +1,6 @@
 package avmos;
 
+import avmos.memory.PageReplacement;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -79,6 +80,18 @@ class BootConfigTest {
                     () -> BootConfig.parse(new String[]{"--page-size", size, "1024", IDLE}), size);
         }
         assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--page-size"}));
+    }
+
+    @Test
+    void pageReplacementIsClockUnlessFifoIsChosen() {
+        assertEquals(PageReplacement.CLOCK, BootConfig.parse(new String[]{"1024", IDLE}).pageReplacement());
+        assertEquals(PageReplacement.FIFO,
+                BootConfig.parse(new String[]{"--page-replacement", "fifo", "1024", IDLE}).pageReplacement());
+        assertEquals(PageReplacement.CLOCK,
+                BootConfig.parse(new String[]{"--page-replacement", "clock", "1024", IDLE}).pageReplacement());
+        assertThrows(IllegalArgumentException.class,
+                () -> BootConfig.parse(new String[]{"--page-replacement", "lru", "1024", IDLE}));
+        assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--page-replacement"}));
     }
 
     @Test

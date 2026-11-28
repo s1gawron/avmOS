@@ -2,5 +2,5 @@
 [p1] [8288] = 77
 [p1] r4 = 8288
 [p1] [8288] = 0
-[p1] r6 = 0
+[p1] r6 = 8296
 [p1] exited after 14 clock cycles, 0 context switches, 0 page faults

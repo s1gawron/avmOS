@@ -4,6 +4,7 @@ import avmos.BootConfig;
 import avmos.asm.Assembler;
 import avmos.asm.Program;
 import avmos.io.FakeConsole;
+import avmos.memory.PageReplacement;
 import avmos.memory.PhysicalMemory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,7 +30,7 @@ class KernelTest {
     }
 
     private static BootConfig config(int memoryBytes, int maxCycles, boolean memoryMap) {
-        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true, 4);
+        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true, 4, PageReplacement.CLOCK);
     }
 
     private Kernel run(int memoryBytes, int maxCycles, boolean memoryMap, Program... programs) {
@@ -39,7 +40,7 @@ class KernelTest {
     }
 
     private Kernel runWithPages(int memoryBytes, int pageSize, Program... programs) {
-        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, true, true, pageSize);
+        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, true, true, pageSize, PageReplacement.CLOCK);
         Kernel kernel = new Kernel(config, console);
         kernel.run(List.of(programs));
         return kernel;
@@ -136,44 +137,43 @@ class KernelTest {
     }
 
     @Test
-    void aProgramThatDoesNotFitIsReportedWithTheFreeMemory() {
-        run(8200, 0, false,
-                program("big", "6 r1, $1"),
-                program("small", "27"));
+    void aProgramBiggerThanTheMemoryRunsWithPageFaults() {
+        // 2 frames of 4096 bytes, but the process has 3 pages. The push touches page 2, which has
+        // no frame: page 1 (never used) is thrown out to the swap file.
+        runWithPages(8192, 4096, program("big", "5 $3", "35 r1", "11 r1", "27"));
 
         assertEquals(List.of(
-                "avmOS: big does not fit in memory (needs 2051 pages of 4 bytes for 8201 bytes: "
-                        + "9 code + 4096 data + 4096 stack; free: 2050 pages)",
-                "[p2] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines());
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8208 bytes (16 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..2, "
+                        + "1 pages not in memory",
+                "memory: no free frames",
+                "[p1] r1 = 3",
+                "[p1] exited after 4 clock cycles, 0 context switches, 1 page faults",
+                "[p1] swap: 1 pages written, 0 pages read",
+                "[p1] memory freed: frames 0..2",
+                "memory: free frames 0..2 (2 of 2)"), console.lines());
     }
-
     @Test
-    void aProgramThatDoesNotFitIsSkippedAndTheOthersStillRun() {
-        // p1 and p3 need 8193 bytes each. p2 has 4000 bytes of code and needs 12192.
-        Program big = program("big", Collections.nCopies(800, "1 r1").toArray(String[]::new));
-
-        Kernel kernel = run(20000, 0, false,
-                program("first", "27"), big, program("third", "27"));
+    void programsThatTogetherNeedMoreThanTheMemoryAllRun() {
+        // p2 gets no frame at all: its code page goes to the swap file and comes back when it runs
+        Kernel kernel = runWithPages(8192, 4096, program("first", "27"), program("second", "27"));
 
         assertEquals(List.of(
-                "avmOS: big does not fit in memory (needs 3048 pages of 4 bytes for 12192 bytes: "
-                        + "4000 code + 4096 data + 4096 stack; free: 2951 pages)",
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..2, "
+                        + "1 pages not in memory",
+                "[p2] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames none, "
+                        + "3 pages not in memory",
+                "memory: no free frames",
                 "[p1] exited after 1 clock cycles, 0 context switches, 0 page faults",
-                "[p3] exited after 1 clock cycles, 0 context switches, 0 page faults"), console.lines()); // p3 keeps its place: pid = position
-        assertEquals(0, kernel.processCount());
-        assertEquals(20000, kernel.freeMemoryBytes());
+                "[p1] memory freed: frames 0..2",
+                "memory: free frames 0..2 (2 of 2)",
+                "[p2] exited after 1 clock cycles, 0 context switches, 1 page faults",
+                "[p2] swap: 0 pages written, 1 pages read",
+                "[p2] memory freed: frames 0..1",
+                "memory: free frames 0..2 (2 of 2)"), console.lines());
+        assertEquals(8192, kernel.freeMemoryBytes());
     }
-
-    @Test
-    void aProgramThatDoesNotFitBecauseEarlierProgramsTookTheMemory() {
-        run(16392, 0, false,
-                program("first", "6 r1, $1", "27"), // 10 bytes of code: needs 8202 of the 16392 bytes
-                program("second", "27"));           // needs 8193, but only 8190 are left
-
-        assertEquals("avmOS: second does not fit in memory (needs 2049 pages of 4 bytes for 8193 bytes: "
-                + "1 code + 4096 data + 4096 stack; free: 2047 pages)", console.lines().get(0));
-    }
-
     @Test
     void theMemoryMapShowsWhereProcessesAreLoadedAndHowTheFreeMemoryChanges() {
         run(MEMORY, 0, true, program("a", "27"), program("b", "27"));
@@ -288,10 +288,10 @@ class KernelTest {
         // 10000 bytes are only 2 frames of 4096: the last 1808 bytes are no frame at all
         runWithPages(10000, 4096, program("a", "27"));
 
-        assertEquals("avmOS: a does not fit in memory (needs 3 pages of 4096 bytes for 8193 bytes: "
-                + "1 code + 4096 data + 4096 stack; free: 2 pages)", console.lines().get(1));
+        assertEquals("[p1] loaded: 8193 bytes (1 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..2, "
+                + "1 pages not in memory", console.lines().get(1));
+        assertEquals("memory: no free frames", console.lines().get(2));
     }
-
     // --- the heap ---
 
     @Test
@@ -315,16 +315,33 @@ class KernelTest {
     }
 
     @Test
-    void aFailedAllocTakesNothingSoTheNextOneStartsAtTheBeginningOfTheHeap() {
-        // 47 bytes of code: the heap starts at 8240. 100000 bytes need 25000 frames, only 2036 are free.
-        run(program("a", "6 r1, $100000", "22 r1, r2", "11 r2", "6 r1, $8", "22 r1, r3", "11 r3", "27"));
+    void anAllocBiggerThanTheFreeMemoryWorksAndItsPagesComeWhenTheyAreUsed() {
+        // 4 frames of 4096: the process uses 3, so 1 is free. 20000 bytes need 4 new pages: none
+        // gets a frame now. The write touches one of them, which gets the free frame.
+        runWithPages(16384, 4096, program("a",
+                "6 r1, $20000", "22 r1, r2", "6 r3, $16000", "3 r3, r2", "6 r4, $5", "9 r3, r4", "12 r3", "27"));
+
+        assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8252 bytes (60 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..3",
+                "memory: free frames 3..4 (1 of 4)",
+                "[p1] alloc 20000 bytes: 8252..28252 (20000 bytes), new frames none, 4 pages not in memory yet",
+                "[p1] [24252] = 5",
+                "[p1] exited after 8 clock cycles, 0 context switches, 1 page faults",
+                "[p1] memory freed: frames 0..4",
+                "memory: free frames 0..4 (4 of 4)"), console.lines());
+    }
+
+    @Test
+    void anAllocThatCannotFitInTheAddressSpaceFailsAndTakesNothing() {
+        // 47 bytes of code: the heap starts at 8240
+        run(program("a", "6 r1, $2147483647", "22 r1, r2", "11 r2", "6 r1, $8", "22 r1, r3", "11 r3", "27"));
 
         assertEquals(List.of(
                 "[p1] r2 = 0",
                 "[p1] r3 = 8240",
                 "[p1] exited after 7 clock cycles, 0 context switches, 0 page faults"), console.lines());
     }
-
     @Test
     void freeingSomethingThatIsNotABlockIsIgnored() {
         // 52 bytes of code: 8244 bytes in 2061 pages; the heap starts at 8244
@@ -453,15 +470,21 @@ class KernelTest {
     }
 
     @Test
-    void theOsHaltsAtOnceWhenNoProgramCouldBeLoaded() {
-        // only the idle process would be left, and it never ends: the OS must not run it forever
-        Kernel kernel = run(8200, 0, false, program("big", "6 r1, $1", "27"));
+    void aMemoryTooSmallForOneInstructionEndsTheProcess() {
+        // 1 frame: movrm needs its code page and the page of address 5000 at the same time
+        runWithPages(4096, 4096, program("a", "6 r1, $5000", "9 r1, r1"));
 
-        assertEquals(List.of("avmOS: big does not fit in memory (needs 2051 pages of 4 bytes for 8202 bytes: "
-                + "10 code + 4096 data + 4096 stack; free: 2050 pages)"), console.lines());
-        assertEquals(0, kernel.processCount());
+        assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8210 bytes (18 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..1, "
+                        + "2 pages not in memory",
+                "memory: no free frames",
+                "[p1] fault at eip=0x0009: not enough memory to run this instruction (1 frames)",
+                "[p1] r1=5000 r2=0 r3=0 r4=0 r5=0 r6=0 r7=0 r8=1 r9=18 r10=8210 eip=0x0009 sf=0 zf=0",
+                "[p1] terminated after 1 clock cycles, 0 context switches, 1 page faults",
+                "[p1] memory freed: frames 0..1",
+                "memory: free frames 0..1 (1 of 1)"), console.lines());
     }
-
     @Test
     void theIdleProcessIsP0AndLivesInOsMemory() {
         run(MEMORY, 0, true, program("a", "27"));

@@ -26,6 +26,9 @@ public final class Pcb {
     private int priority = DEFAULT_PRIORITY;
     private long cycles;
     private long contextSwitches;
+    private long pageFaults;
+    private long pageOuts;
+    private long pageIns;
 
     /**
      * @param name   the program this process runs
@@ -130,8 +133,30 @@ public final class Pcb {
         contextSwitches++;
     }
 
-    /** Page faults of this process. All pages are loaded when the process starts, so there are none yet. */
+    /** How many times the process touched one of its pages that was not in memory. */
     public long pageFaults() {
-        return 0;
+        return pageFaults;
+    }
+
+    public void countPageFault() {
+        pageFaults++;
+    }
+
+    /** Pages of this process written to its swap file. */
+    public long pageOuts() {
+        return pageOuts;
+    }
+
+    public void countPageOut() {
+        pageOuts++;
+    }
+
+    /** Pages of this process read back from its swap file. */
+    public long pageIns() {
+        return pageIns;
+    }
+
+    public void countPageIn() {
+        pageIns++;
     }
 }

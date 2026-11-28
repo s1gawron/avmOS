@@ -10,6 +10,6 @@
 11	r4		;print it
 12	r4		;a new block is cleared: 0, not the old 77
 6	r5, $1000000	;one million bytes: more than the machine has
-22	r5, r6		;Alloc fails: r6 = 0
+22	r5, r6		;virtual memory: it works. The pages come when they are first used
 11	r6		;print r6
 27			;exit

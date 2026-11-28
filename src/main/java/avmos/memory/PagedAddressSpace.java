@@ -50,17 +50,17 @@ public final class PagedAddressSpace implements AddressSpace {
 
     @Override
     public int readByte(int address) {
-        return memory.readByte(translate(address, 1)[0]);
+        return memory.readByte(translate(address, 1, false)[0]);
     }
 
     @Override
     public void writeByte(int address, int value) {
-        memory.writeByte(translate(address, 1)[0], value);
+        memory.writeByte(translate(address, 1, true)[0], value);
     }
 
     @Override
     public int readInt(int address) {
-        int[] physical = translate(address, Integer.BYTES);
+        int[] physical = translate(address, Integer.BYTES, false);
         int value = 0;
         for (int i = 0; i < Integer.BYTES; i++) {
             value |= memory.readByte(physical[i]) << (8 * i); // little-endian, byte by byte
@@ -71,14 +71,18 @@ public final class PagedAddressSpace implements AddressSpace {
     @Override
     public void writeInt(int address, int value) {
         // all four bytes are translated before the first one is written: a fault changes nothing
-        int[] physical = translate(address, Integer.BYTES);
+        int[] physical = translate(address, Integer.BYTES, true);
         for (int i = 0; i < Integer.BYTES; i++) {
             memory.writeByte(physical[i], value >> (8 * i));
         }
     }
 
-    /** The physical address of each byte, or a fault that names the virtual address. */
-    private int[] translate(int address, int length) {
+    /**
+     * The physical address of each byte, or a fault that names the virtual address. A page the
+     * process owns but that is not in memory is a {@link PageFault}: the OS brings it in and the
+     * instruction runs again. The referenced bit is set for every page, the dirty bit for writes.
+     */
+    private int[] translate(int address, int length, boolean write) {
         // long arithmetic: address + length must not wrap around for addresses near 2^31
         boolean owned = address >= 0 && (long) address + length <= size
                 || heap != null && heap.contains(address, length);
@@ -89,11 +93,20 @@ public final class PagedAddressSpace implements AddressSpace {
         int[] physical = new int[length];
         for (int i = 0; i < length; i++) {
             int virtual = address + i;
-            int frame = table.frameOf(virtual / pageSize);
+            int page = virtual / pageSize;
+            int frame = table.frameOf(page);
             if (frame == PageTable.NOT_PRESENT) {
-                throw new MemoryFault("invalid memory access at address " + address);
+                throw new PageFault(address, page);
             }
+            table.recordTouched(page);
             physical[i] = frame * pageSize + virtual % pageSize;
+        }
+        for (int i = 0; i < length; i++) {
+            int page = (address + i) / pageSize;
+            table.markReferenced(page);
+            if (write) {
+                table.markDirty(page);
+            }
         }
         return physical;
     }

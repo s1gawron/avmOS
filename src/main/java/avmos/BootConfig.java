@@ -1,5 +1,7 @@
 package avmos;
 
+import avmos.memory.PageReplacement;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,9 +18,10 @@ import java.util.List;
  * @param priorityInheritance a lock owner inherits the priority of its waiters. Off only to see
  *                            the priority inversion problem it solves.
  * @param pageSize  bytes per page and per frame: a power of two, at least 4
+ * @param pageReplacement how a victim page is chosen when no frame is free
  */
 public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap,
-                         boolean priorityInheritance, int pageSize) {
+                         boolean priorityInheritance, int pageSize, PageReplacement pageReplacement) {
 
     /** The spec: "Page size for the page tables can be set to 4 bytes or taken as an input". */
     public static final int DEFAULT_PAGE_SIZE = 4;
@@ -37,16 +40,20 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         if (pageSize < 4 || Integer.bitCount(pageSize) != 1) {
             throw new IllegalArgumentException("--page-size must be a power of two, at least 4, got " + pageSize);
         }
+        if (pageReplacement == null) {
+            throw new IllegalArgumentException("a page replacement policy is required");
+        }
         programs = List.copyOf(programs);
     }
 
-    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] <memory bytes> <program1.txt> <program2.txt> ...}. */
+    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] <memory bytes> <program1.txt> <program2.txt> ...}. */
     public static BootConfig parse(String[] args) {
         boolean dump = false;
         int maxCycles = 0;
         boolean memoryMap = false;
         boolean priorityInheritance = true;
         int pageSize = DEFAULT_PAGE_SIZE;
+        PageReplacement pageReplacement = PageReplacement.CLOCK;
 
         int first = 0;
         while (first < args.length && args[first].startsWith("--")) {
@@ -67,6 +74,17 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
                     }
                     pageSize = parseNumber("--page-size", args[first++]);
                 }
+                case "--page-replacement" -> {
+                    if (first >= args.length) {
+                        throw new IllegalArgumentException("--page-replacement needs a value");
+                    }
+                    pageReplacement = switch (args[first++]) {
+                        case "fifo" -> PageReplacement.FIFO;
+                        case "clock" -> PageReplacement.CLOCK;
+                        default -> throw new IllegalArgumentException(
+                                "--page-replacement must be fifo or clock, got " + args[first - 1]);
+                    };
+                }
                 default -> throw new IllegalArgumentException("unknown option: " + option);
             }
         }
@@ -86,7 +104,8 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             programs.add(program);
         }
 
-        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance, pageSize);
+        return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance, pageSize,
+                pageReplacement);
     }
 
     private static int parseNumber(String what, String text) {

@@ -13,6 +13,7 @@ import avmos.memory.AddressSpace;
 import avmos.memory.FrameAllocator;
 import avmos.memory.Heap;
 import avmos.memory.MemoryBlock;
+import avmos.memory.PageFault;
 import avmos.memory.PageTable;
 import avmos.memory.PagedAddressSpace;
 import avmos.memory.PhysicalMemory;
@@ -25,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +60,7 @@ public final class Kernel {
     private final Console console;
     private final Cpu cpu;
     private final PhysicalMemory memory;
-    private final FrameAllocator frames;
+    private final Pager pager;
     private final ProcessTable processes = new ProcessTable();
     private final Scheduler scheduler = new Scheduler();
     private final SleepQueue sleepers = new SleepQueue();
@@ -84,7 +86,8 @@ public final class Kernel {
         this.cpu = new Cpu(console);
         this.memory = memory;
         // the memory is cut into frames; bytes after the last whole frame are not used
-        this.frames = new FrameAllocator(memory.size() / config.pageSize());
+        this.pager = new Pager(memory, config.pageSize(), config.pageReplacement(),
+                Path.of(System.getProperty("java.io.tmpdir")));
     }
 
     public void run(List<Program> programs) {
@@ -114,7 +117,7 @@ public final class Kernel {
 
     /** Bytes of memory that no process uses. */
     public int freeMemoryBytes() {
-        return frames.freeFrames() * config.pageSize();
+        return pager.freeFrames() * config.pageSize();
     }
 
     /** Number of processes from the command line that exist (loaded and not ended). Idle is not counted. */
@@ -132,7 +135,8 @@ public final class Kernel {
         int quantum = process == idle ? IDLE_QUANTUM : QUANTUM;
         process.setState(ProcessState.RUNNING);
 
-        for (int used = 0; used < quantum; used++) {
+        int used = 0;
+        while (used < quantum) {
             if (config.maxCycles() > 0 && clock >= config.maxCycles()) {
                 console.println("avmOS: stopped after " + clock + " clock cycles (--max-cycles)");
                 return TurnEnd.STOPPED;
@@ -140,8 +144,10 @@ public final class Kernel {
 
             try {
                 Trap trap = cpu.step(context);
+                instructionDone(process);
                 clock++;
                 process.countCycle();
+                used++;
                 wakeSleepers();
 
                 if (trap instanceof Trap.Exit) {
@@ -194,15 +200,37 @@ public final class Kernel {
                     preempt(process);
                     return TurnEnd.PREEMPTED;
                 }
+            } catch (PageFault fault) {
+                // Not an error: the instruction had no effect yet. Bring the page in and run the
+                // same instruction again (eip still points at it). This takes no clock cycle.
+                process.countPageFault();
+                try {
+                    pager.pageFault(process, fault.page());
+                } catch (Fault outOfMemory) {
+                    return terminateByFault(process, outOfMemory);
+                }
             } catch (Fault fault) {
-                // The instruction that faulted did not finish, so it does not count as a cycle.
-                console.println(String.format("%s fault at eip=0x%04x: %s", tag, context.eip(), fault.getMessage()));
-                console.println(tag + " " + context.dump());
-                console.println(tag + " terminated after " + stats(process));
-                return release(process);
+                return terminateByFault(process, fault);
             }
         }
         return TurnEnd.QUANTUM_USED;
+    }
+
+    /** The instruction is over: the pages it touched may leave memory again. */
+    private void instructionDone(Pcb process) {
+        pager.unpinAll();
+        process.pageTable().clearTouched();
+    }
+
+    /** The instruction that faulted did not finish, so it does not count as a cycle. */
+    private TurnEnd terminateByFault(Pcb process, Fault fault) {
+        instructionDone(process);
+        CpuContext context = process.context();
+        String tag = "[p" + process.pid() + "]";
+        console.println(String.format("%s fault at eip=0x%04x: %s", tag, context.eip(), fault.getMessage()));
+        console.println(tag + " " + context.dump());
+        console.println(tag + " terminated after " + stats(process));
+        return release(process);
     }
 
     /**
@@ -426,47 +454,36 @@ public final class Kernel {
     }
 
     /**
-     * The loader: takes a free frame for every page of the program (any free frames: they do not
-     * have to be next to each other), builds its page table and address space (code, global
-     * data, stack), creates the process with the registers a new process starts with and puts it
-     * in the ready queue. A program that does not fit is reported and skipped.
+     * The loader: builds the page table and address space of the program (code, global data,
+     * stack) and creates the process with the registers a new process starts with. Its pages get
+     * free frames while there are any (the frames are cleared: freed frames still hold the bytes
+     * of their last owner). With virtual memory a program always loads, even if it is bigger than
+     * the memory: the pages without a frame come in when they are first touched.
      */
     private void load(int pid, Program program) {
         ProcessLayout layout = new ProcessLayout(program.code().length);
         int pages = pagesFor(layout);
-        Optional<List<Integer>> taken = frames.allocate(pages);
-        if (taken.isEmpty()) {
-            console.println("avmOS: " + program.name() + " does not fit in memory (needs " + pages + " pages of "
-                    + config.pageSize() + " bytes for " + layout.size() + " bytes: " + describe(layout)
-                    + "; free: " + frames.freeFrames() + " pages)");
-            return;
-        }
-
         PageTable table = new PageTable(pages);
-        for (int page = 0; page < pages; page++) {
-            int frame = taken.get().get(page);
-            table.map(page, frame);
-            // Freed frames still hold the bytes of their last owner. A new process must start clean.
-            memory.clear(frame * config.pageSize(), config.pageSize());
-        }
         Heap heap = new Heap(layout.size());
         PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size(), heap);
-        copyCode(program, space);
-
         CpuContext context = newContext(pid, space, layout);
         Pcb process = new Pcb(program.name(), context, table, heap);
+        int missing = pager.load(process, pages, program.code());
+
         processes.add(process);
         scheduler.add(process);
         if (config.memoryMap()) {
             console.println("[p" + pid + "] loaded: " + layout.size() + " bytes (" + describe(layout) + ") in "
-                    + pages + " pages of " + config.pageSize() + " bytes, frames " + FrameAllocator.describe(table.frames()));
+                    + pages + " pages of " + config.pageSize() + " bytes, frames " + describeFrames(table.frames())
+                    + (missing > 0 ? ", " + missing + " pages not in memory" : ""));
         }
     }
 
     /**
-     * Alloc: takes a block from the heap of the process and puts a frame under every page of the
-     * block that has none yet. The new block is cleared. If the size is 0 or less, or there are
-     * not enough free frames, nothing is taken.
+     * Alloc: takes a block from the heap of the process. Its new pages get free frames at once if
+     * there are enough for all of them; otherwise they come in when they are first touched
+     * (virtual memory: a process can have more memory than the machine). The block is cleared.
+     * Only a size of 0 or less (or a block that cannot fit in the address space) fails.
      *
      * @return the address of the block, or 0 if it failed
      */
@@ -477,16 +494,19 @@ public final class Kernel {
             mapLine(process, "alloc " + size + " bytes failed");
             return 0;
         }
-        List<Integer> newFrames = mapPages(process, block.get());
-        if (newFrames == null) {
-            heap.free(block.get().start());
-            mapLine(process, "alloc " + size + " bytes failed (not enough free frames)");
-            return 0;
+        PageTable table = process.pageTable();
+        List<Integer> fresh = new ArrayList<>(); // pages that hold nothing yet
+        for (int page = firstPage(block.get()); page <= lastPage(block.get()); page++) {
+            if (table.frameOf(page) == PageTable.NOT_PRESENT && !table.isInSwap(page)) {
+                fresh.add(page);
+            }
         }
-        // memory handed to a process is always clear, also when its page was already mapped
-        process.context().memory().clear(block.get().start(), block.get().size());
+        List<Integer> newFrames = pager.mapIfFree(process, fresh);
+        // memory handed to a process is always clear, also when its page was used before
+        pager.clear(process, block.get());
         mapLine(process, "alloc " + size + " bytes: " + block.get() + " (" + block.get().size() + " bytes), new frames "
-                + describeFrames(newFrames));
+                + describeFrames(newFrames)
+                + (newFrames.isEmpty() && !fresh.isEmpty() ? ", " + fresh.size() + " pages not in memory yet" : ""));
         return block.get().start();
     }
 
@@ -506,39 +526,13 @@ public final class Kernel {
         List<Integer> freed = new ArrayList<>();
         for (int page = firstPage(block.get()); page <= lastPage(block.get()); page++) {
             if (!pageInUse(process, page)) {
-                int frame = process.pageTable().unmap(page);
+                int frame = pager.releasePage(process, page);
                 if (frame != PageTable.NOT_PRESENT) {
                     freed.add(frame);
                 }
             }
         }
-        frames.free(freed);
         mapLine(process, "free " + block.get() + ", frames given back " + describeFrames(freed));
-    }
-
-    /**
-     * Puts a new, cleared frame under every page of the block that has none. All or nothing.
-     *
-     * @return the new frames, or {@code null} if there are not enough free frames
-     */
-    private List<Integer> mapPages(Pcb process, MemoryBlock block) {
-        PageTable table = process.pageTable();
-        List<Integer> missing = new ArrayList<>();
-        for (int page = firstPage(block); page <= lastPage(block); page++) {
-            if (table.frameOf(page) == PageTable.NOT_PRESENT) {
-                missing.add(page);
-            }
-        }
-        Optional<List<Integer>> taken = frames.allocate(missing.size());
-        if (taken.isEmpty()) {
-            return null;
-        }
-        for (int i = 0; i < missing.size(); i++) {
-            int frame = taken.get().get(i);
-            table.map(missing.get(i), frame);
-            memory.clear(frame * config.pageSize(), config.pageSize());
-        }
-        return taken.get();
     }
 
     /** Does the page hold any byte the process still owns: its code, data and stack, or a heap block? */
@@ -621,21 +615,25 @@ public final class Kernel {
         for (Pcb next : locks.releaseAll(process)) {
             scheduler.add(next);
         }
-        frames.free(process.pageTable().frames());
+        List<Integer> released = pager.release(process); // also deletes its swap file
         processes.remove(process.pid());
         updatePriorities();
         if (config.memoryMap()) {
-            console.println("[p" + process.pid() + "] memory freed: frames " + FrameAllocator.describe(process.pageTable().frames()));
+            if (process.pageOuts() + process.pageIns() > 0) {
+                console.println("[p" + process.pid() + "] swap: " + process.pageOuts() + " pages written, "
+                        + process.pageIns() + " pages read");
+            }
+            console.println("[p" + process.pid() + "] memory freed: frames " + describeFrames(released));
             printFreeMemory();
         }
     }
 
     private void printFreeMemory() {
-        if (frames.freeFrames() == 0) {
+        if (pager.freeFrames() == 0) {
             console.println("memory: no free frames");
             return;
         }
-        console.println("memory: free frames " + frames.describeFree() + " (" + frames.freeFrames() + " of "
-                + frames.frameCount() + ")");
+        console.println("memory: free frames " + pager.describeFree() + " (" + pager.freeFrames() + " of "
+                + pager.frameCount() + ")");
     }
 }

@@ -4,6 +4,7 @@ import avmos.BootConfig;
 import avmos.asm.Assembler;
 import avmos.asm.Program;
 import avmos.io.FakeConsole;
+import avmos.memory.PageReplacement;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -41,7 +42,7 @@ class GoldenOutputTest {
         Path source = programDirectory.resolve(name + ".txt");
         Program program = Assembler.assemble(name, Files.readAllLines(source));
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true, pageSize);
+        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true, pageSize, PageReplacement.CLOCK);
 
         new Kernel(config, console).run(List.of(program));
 
@@ -98,7 +99,8 @@ class GoldenOutputTest {
             programs.add(Assembler.assemble(source.getFileName().toString(), Files.readAllLines(source)));
         }
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance, 4);
+        BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance, 4,
+                PageReplacement.CLOCK);
 
         new Kernel(config, console).run(programs);
 
@@ -113,6 +115,18 @@ class GoldenOutputTest {
     @Test
     void theMemoryMapShowsTheHeapGrowAndShrink() throws IOException {
         assertGoldenRun("scott13-memory-map", true, "scott13");
+    }
+
+    @Test
+    void aProgramBiggerThanTheMemoryRunsWithPageFaultsAndASwapFile() throws IOException {
+        Path source = TEST_PROGRAMS.resolve("swap.txt");
+        Program program = Assembler.assemble("swap.txt", Files.readAllLines(source));
+        FakeConsole console = new FakeConsole();
+        BootConfig config = new BootConfig(8192, List.of(source), false, 0, true, true, 4096, PageReplacement.CLOCK);
+
+        new Kernel(config, console).run(List.of(program));
+
+        assertEquals(Files.readString(EXPECTED.resolve("swap.out")), console.output());
     }
 
     @Test

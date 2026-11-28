@@ -1,0 +1,9 @@
+[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)
+[p1] loaded: 8240 bytes (48 code + 4096 data + 4096 stack) in 3 pages of 4096 bytes, frames 0..2, 1 pages not in memory
+memory: no free frames
+[p1] [5000] = 7
+[p1] r3 = 9
+[p1] exited after 8 clock cycles, 0 context switches, 3 page faults
+[p1] swap: 2 pages written, 2 pages read
+[p1] memory freed: frames 0..2
+memory: free frames 0..2 (2 of 2)

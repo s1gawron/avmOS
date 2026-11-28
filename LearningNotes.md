@@ -64,7 +64,7 @@ A computer starts in one fixed place. The first thing it needs is to know what i
 ```
 $ avmOS
 avmOS: expected a memory size and at least one program file
-usage: avmOS [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] <memory bytes> <program1.txt> <program2.txt> ...
+usage: avmOS [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] <memory bytes> <program1.txt> <program2.txt> ...
 ```
 
 ### In real computers
@@ -248,8 +248,12 @@ The program writes to the first address after its stack. That address is in RAM,
 
 ```
 $ avmOS 1024 $S/scott01.txt
-avmOS: src/main/resources/sample_programs/scott01.txt does not fit in memory (needs 2071 pages of 4 bytes for 8284 bytes: 92 code + 4096 data + 4096 stack; free: 256 pages)
+[p1] r2 = 3276834
+[p1] r2 = 3276869
+[p1] exited after 12 clock cycles, 0 context switches, 0 page faults
 ```
+
+The process needs 8284 bytes, but the machine has only 1024. In step 4 this run stopped with "does not fit in memory". Since step 16 (virtual memory) it runs: the pages that have no frame are kept in a swap file and come back when they are used. `scott01` uses only its code pages, and they all fit, so it does not even need a page fault.
 
 Now read `memory.txt` and its output:
 

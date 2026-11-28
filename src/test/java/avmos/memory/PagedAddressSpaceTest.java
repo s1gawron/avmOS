@@ -2,8 +2,12 @@ package avmos.memory;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PagedAddressSpaceTest {
 
@@ -47,12 +51,12 @@ class PagedAddressSpaceTest {
     }
 
     @Test
-    void aPageThatIsNotPresentFaults() {
+    void aPageThatIsNotPresentIsAPageFaultNotAnInvalidAccess() {
         PageTable holes = table(5, 2, PageTable.NOT_PRESENT);
         AddressSpace withHole = new PagedAddressSpace(physical, holes, 4, 12);
 
-        assertThrows(MemoryFault.class, () -> withHole.readByte(8));
-        assertThrows(MemoryFault.class, () -> withHole.writeByte(11, 1));
+        assertThrows(PageFault.class, () -> withHole.readByte(8));
+        assertThrows(PageFault.class, () -> withHole.writeByte(11, 1));
     }
 
     @Test
@@ -61,7 +65,7 @@ class PagedAddressSpaceTest {
         AddressSpace withHole = new PagedAddressSpace(physical, holes, 4, 12);
         physical.writeByte(10, 0x55); // virtual 6 (page 1, frame 2)
 
-        assertThrows(MemoryFault.class, () -> withHole.writeInt(6, 0)); // bytes 6, 7 ok, 8 and 9 not present
+        assertThrows(PageFault.class, () -> withHole.writeInt(6, 0)); // bytes 6, 7 ok, 8 and 9 not present
 
         assertEquals(0x55, physical.readByte(10));
     }
@@ -152,5 +156,40 @@ class PagedAddressSpaceTest {
 
         MemoryFault fault = assertThrows(MemoryFault.class, () -> withHeap.readInt(block));
         assertEquals("invalid memory access at address 8", fault.getMessage());
+    }
+
+    // --- the bits of the page table entry ---
+
+    @Test
+    void everyAccessSetsTheReferencedBitAndEveryWriteTheDirtyBit() {
+        space.readInt(0);   // page 0
+        space.writeByte(5, 1); // page 1
+
+        assertTrue(table.isReferenced(0));
+        assertFalse(table.isDirty(0));
+        assertTrue(table.isReferenced(1));
+        assertTrue(table.isDirty(1));
+        assertFalse(table.isReferenced(2));
+    }
+
+    @Test
+    void thePagesAnInstructionTouchesAreRemembered() {
+        space.readInt(2);       // pages 0 and 1
+        space.writeByte(9, 1);  // page 2
+
+        assertEquals(List.of(0, 1, 2), table.touchedPages());
+        table.clearTouched();
+        assertEquals(List.of(), table.touchedPages());
+    }
+
+    @Test
+    void aPageFaultSaysWhichPageIsMissing() {
+        PageTable holes = table(5, PageTable.NOT_PRESENT, 9);
+        AddressSpace withHole = new PagedAddressSpace(physical, holes, 4, 12);
+
+        PageFault fault = assertThrows(PageFault.class, () -> withHole.readInt(2)); // bytes 2, 3 ok, 4 is in page 1
+
+        assertEquals(1, fault.page());
+        assertFalse(holes.isReferenced(0)); // the access did not happen, so nothing is marked
     }
 }

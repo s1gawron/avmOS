@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PageTableTest {
 
@@ -68,6 +70,48 @@ class PageTableTest {
         assertEquals(PageTable.NOT_PRESENT, table.frameOf(1));
         assertEquals(PageTable.NOT_PRESENT, table.unmap(1));
         assertEquals(PageTable.NOT_PRESENT, table.unmap(50));
+    }
+
+    @Test
+    void everyPageHasAReferencedADirtyAndASwapBit() {
+        PageTable table = new PageTable(2);
+        table.map(0, 3);
+
+        table.markReferenced(0);
+        table.markDirty(0);
+        table.setInSwap(1, true);
+
+        assertTrue(table.isReferenced(0));
+        assertTrue(table.isDirty(0));
+        assertTrue(table.isInSwap(1));
+        table.clearReferenced(0);
+        assertFalse(table.isReferenced(0));
+    }
+
+    @Test
+    void unmapClearsTheReferencedAndDirtyBitsButKeepsTheSwapCopy() {
+        PageTable table = new PageTable(1);
+        table.map(0, 3);
+        table.markReferenced(0);
+        table.markDirty(0);
+        table.setInSwap(0, true);
+
+        table.unmap(0);
+
+        assertFalse(table.isReferenced(0));
+        assertFalse(table.isDirty(0));
+        assertTrue(table.isInSwap(0));
+    }
+
+    @Test
+    void theBitsGrowWithTheTable() {
+        PageTable table = new PageTable(0);
+
+        table.setInSwap(10, true);
+
+        assertTrue(table.isInSwap(10));
+        assertFalse(table.isDirty(9));
+        assertFalse(table.isReferenced(50));
     }
 
     @Test
