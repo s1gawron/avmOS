@@ -102,6 +102,12 @@ class BootConfigTest {
     }
 
     @Test
+    void traceIsOffUnlessAsked() {
+        assertFalse(BootConfig.parse(new String[]{"1024", IDLE}).trace());
+        assertTrue(BootConfig.parse(new String[]{"--trace", "1024", IDLE}).trace());
+    }
+
+    @Test
     void rejectsUnknownOption() {
         assertThrows(IllegalArgumentException.class, () -> BootConfig.parse(new String[]{"--bogus", "1024", IDLE}));
     }

@@ -91,6 +91,10 @@ public final class Kernel {
         this.pager = new Pager(memory, config.pageSize(), config.pageReplacement(),
                 Path.of(System.getProperty("java.io.tmpdir")));
         this.shared = new SharedMemory(config.pageSize());
+        if (config.trace()) {
+            cpu.setTracer((ctx, address, text) ->
+                    console.println(String.format("t=%d p%d %04x: %s", clock + 1, ctx.pid(), address, text)));
+        }
     }
 
     public void run(List<Program> programs) {
@@ -98,6 +102,7 @@ public final class Kernel {
         loadAll(programs);
 
         // When only the idle process is left, there is nothing more to do: the OS halts.
+        Pcb lastRun = null;
         while (processes.size() > 0) {
             Pcb process = scheduler.next();
             if (process == null) {
@@ -107,6 +112,10 @@ public final class Kernel {
                     return;
                 }
                 process = idle;
+            }
+            if (process != lastRun) {
+                trace("run p" + process.pid() + (process == idle ? " (idle)" : ""));
+                lastRun = process;
             }
             TurnEnd end = runTurn(process);
             if (end == TurnEnd.STOPPED) {
@@ -181,11 +190,15 @@ public final class Kernel {
                 if (trap instanceof Trap.SignalEvent request && process != idle) {
                     // every waiter becomes ready; one that is more important takes the CPU below
                     for (Pcb woken : events.signal(request.event())) {
+                        trace("p" + woken.pid() + " wakes up (event " + request.event() + ")");
                         scheduler.add(woken);
                     }
                 }
                 if (trap instanceof Trap.SetPriority request && Pcb.isValidPriority(request.priority())) {
                     // A priority outside 0..31 is ignored, like the spec does with an invalid lock number.
+                    if (request.priority() != process.basePriority()) {
+                        trace("p" + process.pid() + " priority " + request.priority());
+                    }
                     process.setPriority(request.priority());
                     updatePriorities(); // a lock owner keeps what it inherited
                 }
@@ -211,7 +224,7 @@ public final class Kernel {
                 // same instruction again (eip still points at it). This takes no clock cycle.
                 process.countPageFault();
                 try {
-                    pager.pageFault(process, fault.page());
+                    tracePageIn(process, pager.pageFault(process, fault.page()));
                 } catch (Fault outOfMemory) {
                     return terminateByFault(process, outOfMemory);
                 }
@@ -220,6 +233,28 @@ public final class Kernel {
             }
         }
         return TurnEnd.QUANTUM_USED;
+    }
+
+    /** A line of the trace, printed only with --trace, at the clock cycle that just ended. */
+    private void trace(String text) {
+        if (config.trace()) {
+            console.println("t=" + clock + " os: " + text);
+        }
+    }
+
+    /** A page fault happens during the instruction that is running: it belongs to the next cycle. */
+    private void tracePageIn(Pcb process, Pager.PageIn in) {
+        if (!config.trace()) {
+            return;
+        }
+        StringBuilder text = new StringBuilder("p" + process.pid() + " page fault on page " + in.page()
+                + " -> frame " + in.frame());
+        if (in.victim() != null) {
+            text.append(", page ").append(in.victimPage()).append(" of p").append(in.victim().pid())
+                    .append(in.written() ? " out (written to swap)" : " out (clean, not written)");
+        }
+        text.append(in.fromSwap() ? ", read from swap" : ", zero-filled");
+        console.println("t=" + (clock + 1) + " os: " + text);
     }
 
     /** The instruction is over: the pages it touched may leave memory again. */
@@ -254,6 +289,7 @@ public final class Kernel {
         }
         if (scheduler.hasReadyAtLeast(process.priority())) {
             process.countContextSwitch();
+            trace("p" + process.pid() + " used its quantum");
         }
         scheduler.add(process);
     }
@@ -267,6 +303,7 @@ public final class Kernel {
     private void preempt(Pcb process) {
         process.countContextSwitch();
         if (process != idle) {
+            trace("p" + process.pid() + " is preempted by a more important process");
             scheduler.add(process);
         }
     }
@@ -276,6 +313,7 @@ public final class Kernel {
      */
     private void wakeSleepers() {
         for (Pcb process : sleepers.wakeUp(clock)) {
+            trace("p" + process.pid() + " wakes up");
             scheduler.add(process);
         }
     }
@@ -293,8 +331,10 @@ public final class Kernel {
         }
         process.countContextSwitch();
         if (cycles == 0) {
+            trace("p" + process.pid() + " sleeps forever");
             sleepers.addForever(process);
         } else {
+            trace("p" + process.pid() + " sleeps until t=" + (clock + cycles));
             sleepers.add(process, clock + cycles);
         }
         return true;
@@ -312,6 +352,7 @@ public final class Kernel {
             return false;
         }
         process.countContextSwitch();
+        trace("p" + process.pid() + " waits for lock " + number + " (held by p" + locks.ownerOf(number).pid() + ")");
         updatePriorities(); // the owner of the lock may inherit this process's priority
         return true;
     }
@@ -328,6 +369,7 @@ public final class Kernel {
             return false;
         }
         process.countContextSwitch();
+        trace("p" + process.pid() + " waits for event " + number);
         return true;
     }
 
@@ -342,6 +384,7 @@ public final class Kernel {
         }
         Pcb next = locks.release(number, process);
         if (next != null) {
+            trace("p" + next.pid() + " gets lock " + number);
             scheduler.add(next);
         }
         updatePriorities(); // the releaser gives back what it inherited for this lock
@@ -365,6 +408,9 @@ public final class Kernel {
                 continue;
             }
             boolean queued = scheduler.remove(process);
+            trace(priority > process.basePriority()
+                    ? "p" + process.pid() + " inherits priority " + priority
+                    : "p" + process.pid() + " priority back to " + priority);
             process.setEffectivePriority(priority);
             if (queued) {
                 scheduler.add(process);
@@ -638,7 +684,9 @@ public final class Kernel {
         sleepers.remove(process);
         locks.removeWaiter(process);
         events.removeWaiter(process);
-        for (Pcb next : locks.releaseAll(process)) {
+        for (int lock : locks.releaseAll(process)) {
+            Pcb next = locks.ownerOf(lock);
+            trace("p" + next.pid() + " gets lock " + lock);
             scheduler.add(next);
         }
         List<Integer> released = pager.release(process); // also deletes its swap file

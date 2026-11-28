@@ -36,6 +36,19 @@ import java.util.Set;
  */
 final class Pager {
 
+    /**
+     * What a page fault did (for --trace).
+     *
+     * @param victim     the process whose page left memory, or {@code null} if a free frame was used
+     * @param written    the victim page was written to the swap file
+     * @param fromSwap   the page was read from the swap file (otherwise it was filled with zeros)
+     */
+    record PageIn(int page, int frame, Pcb victim, int victimPage, boolean written, boolean fromSwap) {
+    }
+
+    private record Eviction(Pcb owner, int page, boolean written) {
+    }
+
     private final PhysicalMemory memory;
     private final int pageSize;
     private final PageReplacement replacement;
@@ -120,9 +133,10 @@ final class Pager {
      * Services a page fault: the pages the instruction already touched are pinned, the page gets
      * a frame (free, or taken from a victim) and its content (from the swap file, or zeros).
      *
+     * @return what was done
      * @throws Fault if every frame is pinned: the memory is too small for this instruction
      */
-    void pageFault(Pcb process, int page) {
+    PageIn pageFault(Pcb process, int page) {
         PageTable table = process.pageTable();
         for (int touched : table.touchedPages()) {
             int frame = table.frameOf(touched);
@@ -130,7 +144,7 @@ final class Pager {
                 pinned.add(frame);
             }
         }
-        bringIn(process, page);
+        return bringIn(process, page);
     }
 
     /** For the kernel's own work on a process page (clearing a heap block): the page is in memory afterwards. */
@@ -200,11 +214,25 @@ final class Pager {
         return released;
     }
 
-    private void bringIn(Pcb process, int page) {
-        int frame = takeFrame();
+    private PageIn bringIn(Pcb process, int page) {
+        // a free frame, or the frame of a victim page that is thrown out of memory
+        Eviction eviction = null;
+        int frame;
+        Optional<List<Integer>> free = frames.allocate(1);
+        if (free.isPresent()) {
+            frame = free.get().getFirst();
+        } else {
+            frame = replacement == PageReplacement.FIFO ? oldestFrame() : clockFrame();
+            if (frame < 0) {
+                throw new Fault("not enough memory to run this instruction (" + frames.frameCount() + " frames)");
+            }
+            eviction = evict(frame);
+        }
+
         PageTable table = process.pageTable();
         place(process, page, frame);
-        if (table.isInSwap(page)) {
+        boolean fromSwap = table.isInSwap(page);
+        if (fromSwap) {
             writeFrame(frame, swap(process).read(page));
             process.countPageIn();
         } else {
@@ -212,20 +240,9 @@ final class Pager {
         }
         table.markReferenced(page); // it is brought in because it is being used
         pinned.add(frame);
-    }
-
-    /** A free frame, or the frame of a victim page that is thrown out of memory. */
-    private int takeFrame() {
-        Optional<List<Integer>> free = frames.allocate(1);
-        if (free.isPresent()) {
-            return free.get().getFirst();
-        }
-        int victim = replacement == PageReplacement.FIFO ? oldestFrame() : clockFrame();
-        if (victim < 0) {
-            throw new Fault("not enough memory to run this instruction (" + frames.frameCount() + " frames)");
-        }
-        evict(victim);
-        return victim;
+        return eviction == null
+                ? new PageIn(page, frame, null, -1, false, fromSwap)
+                : new PageIn(page, frame, eviction.owner(), eviction.page(), eviction.written(), fromSwap);
     }
 
     /** FIFO: the frame whose page came into memory first, and is not pinned. */
@@ -264,11 +281,12 @@ final class Pager {
     }
 
     /** The victim page leaves memory. Only a dirty page, or one without a swap copy, is written. */
-    private void evict(int frame) {
+    private Eviction evict(int frame) {
         Pcb victim = owner[frame];
         int page = ownerPage[frame];
         PageTable table = victim.pageTable();
-        if (table.isDirty(page) || !table.isInSwap(page)) {
+        boolean written = table.isDirty(page) || !table.isInSwap(page);
+        if (written) {
             byte[] content = new byte[pageSize];
             for (int i = 0; i < pageSize; i++) {
                 content[i] = (byte) memory.readByte(frame * pageSize + i);
@@ -279,6 +297,7 @@ final class Pager {
         }
         table.unmap(page);
         forgetFrame(frame);
+        return new Eviction(victim, page, written);
     }
 
     private void place(Pcb process, int page, int frame) {

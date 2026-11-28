@@ -1,0 +1,14 @@
+t=0 os: run p1
+t=1 p1 0000: movi r1, $3
+t=2 p1 0009: sleep r1
+t=2 os: p1 sleeps until t=5
+t=2 os: run p0 (idle)
+t=3 p0 0000: movi r4, $0
+t=4 p0 0009: setpriority r4
+t=5 p0 000e: movi r1, $20
+t=5 os: p1 wakes up
+t=5 os: run p1
+t=6 p1 000e: printr r1
+[p1] r1 = 3
+t=7 p1 0013: exit
+[p1] exited after 4 clock cycles, 1 context switches, 0 page faults

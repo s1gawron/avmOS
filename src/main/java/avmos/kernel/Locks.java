@@ -78,19 +78,16 @@ final class Locks {
     /**
      * Gives back every lock the process owns, in lock-number order. Used when a process ends.
      *
-     * @return the waiters that own a lock now and must be made ready
+     * @return the numbers of the locks that went to a waiter: their new owners must be made ready
      */
-    List<Pcb> releaseAll(Pcb process) {
-        List<Pcb> newOwners = new ArrayList<>();
+    List<Integer> releaseAll(Pcb process) {
+        List<Integer> handedOver = new ArrayList<>();
         for (int number = FIRST; number <= LAST; number++) {
-            if (locks[number].owner == process) {
-                Pcb next = handOver(locks[number]);
-                if (next != null) {
-                    newOwners.add(next);
-                }
+            if (locks[number].owner == process && handOver(locks[number]) != null) {
+                handedOver.add(number);
             }
         }
-        return newOwners;
+        return handedOver;
     }
 
     /** The number of the lock the process waits for, if it waits for one. */

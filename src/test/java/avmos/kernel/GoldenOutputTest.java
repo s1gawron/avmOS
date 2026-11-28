@@ -42,7 +42,7 @@ class GoldenOutputTest {
         Path source = programDirectory.resolve(name + ".txt");
         Program program = Assembler.assemble(name, Files.readAllLines(source));
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true, pageSize, PageReplacement.CLOCK);
+        BootConfig config = new BootConfig(MEMORY, List.of(source), false, maxCycles, false, true, pageSize, PageReplacement.CLOCK, false);
 
         new Kernel(config, console).run(List.of(program));
 
@@ -100,7 +100,7 @@ class GoldenOutputTest {
         }
         FakeConsole console = new FakeConsole();
         BootConfig config = new BootConfig(65536, sources, false, 0, memoryMap, priorityInheritance, 4,
-                PageReplacement.CLOCK);
+                PageReplacement.CLOCK, false);
 
         new Kernel(config, console).run(programs);
 
@@ -122,7 +122,8 @@ class GoldenOutputTest {
         Path source = TEST_PROGRAMS.resolve("swap.txt");
         Program program = Assembler.assemble("swap.txt", Files.readAllLines(source));
         FakeConsole console = new FakeConsole();
-        BootConfig config = new BootConfig(8192, List.of(source), false, 0, true, true, 4096, PageReplacement.CLOCK);
+        BootConfig config = new BootConfig(8192, List.of(source), false, 0, true, true, 4096, PageReplacement.CLOCK,
+                false);
 
         new Kernel(config, console).run(List.of(program));
 
@@ -137,6 +138,18 @@ class GoldenOutputTest {
     @Test
     void theReaderWaitsForTheEventAlsoWhenItIsLoadedFirst() throws IOException {
         assertGoldenRun("scott12-scott11", false, "scott12", "scott11");
+    }
+
+    @Test
+    void theTraceShowsEveryInstructionAndEveryDecisionOfTheOs() throws IOException {
+        Path source = TEST_PROGRAMS.resolve("trace-demo.txt");
+        Program program = Assembler.assemble("trace-demo.txt", Files.readAllLines(source));
+        FakeConsole console = new FakeConsole();
+        BootConfig config = new BootConfig(16384, List.of(source), false, 0, false, true, 4, PageReplacement.CLOCK, true);
+
+        new Kernel(config, console).run(List.of(program));
+
+        assertEquals(Files.readString(EXPECTED.resolve("trace-demo.out")), console.output());
     }
 
     @Test

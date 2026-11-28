@@ -193,6 +193,16 @@ class CpuTest {
     }
 
     @Test
+    void theTracerHearsAboutEachInstructionBeforeItRuns() {
+        cpu.setTracer((context, address, text) -> console.println(String.format("%04x %s", address, text)));
+        load("6 r2, $-5", "11 r2");
+
+        steps(2);
+
+        assertEquals(List.of("0000 movi r2, $-5", "0009 printr r2", "[p7] r2 = -5"), console.lines());
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 

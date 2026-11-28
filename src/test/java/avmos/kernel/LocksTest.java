@@ -140,7 +140,7 @@ class LocksTest {
         locks.acquire(7, waiterOf7);
         locks.acquire(3, waiterOf3);
 
-        assertEquals(List.of(waiterOf3, waiterOf7), locks.releaseAll(owner)); // in lock-number order
+        assertEquals(List.of(3, 7), locks.releaseAll(owner)); // the locks that went to a waiter, in order
 
         assertSame(waiterOf3, locks.ownerOf(3));
         assertNull(locks.ownerOf(4));

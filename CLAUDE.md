@@ -12,12 +12,13 @@ avmOS is a "virtual operating system" for an abstract 32-bit machine, inspired b
 
 - Build and test: `mvn package` (JUnit 5) produces `target/avmOS.jar`
 - Single test: `mvn test -Dtest=BootConfigTest`
-- Run: `java -jar target/avmOS.jar [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] <memory bytes> <program1.txt> <program2.txt> ...`
+- Run: `java -jar target/avmOS.jar [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] [--trace] <memory bytes> <program1.txt> <program2.txt> ...`
 - `--dump` prints a hex listing (offset, bytes, instruction) of each assembled program and stops.
 - `--max-cycles N` stops the whole run when the machine clock reaches N cycles (0 = no limit). Use it with programs that never exit, such as `idle.txt`.
 - `--memory-map` prints which frames each process got and which frames are free, after loading and after each process ends, every Alloc/FreeMemory with the frames it took or gave back, and every MapSharedMem. Ranges are half-open: `0..2071` is the frames 0 to 2070.
 - `--page-size N` sets the bytes per page and per frame: a power of two from 4 to 65536. The default is 4 (the spec's own example).
 - `--page-replacement fifo|clock` chooses how a victim page is picked when no frame is free (default `clock`, second chance).
+- `--trace` prints every instruction (`t=6 p1 000e: printr r1`, reported by the CPU's `Tracer` before it runs, so a page-faulting instruction appears again when it is retried) and every OS decision as `t=N os: ...` lines (run pN, used its quantum, preempted, sleeps/wakes, waits for/gets a lock, waits for/woken by an event, priority changes and inheritance, page faults with the victim and swap traffic). `t` is the clock: the cycle in progress for instructions and page faults, the cycle just finished for the other OS lines.
 - `--no-priority-inheritance` switches priority inheritance off, only to see the priority inversion it prevents (compare the `inversion-*.txt` test programs with and without it).
 - Entry point: `avmos.Main`. CLI arguments are parsed into the `avmos.BootConfig` record.
 

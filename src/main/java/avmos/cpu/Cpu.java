@@ -14,9 +14,15 @@ import avmos.memory.AddressSpace;
 public final class Cpu {
 
     private final Console console;
+    private Tracer tracer;
 
     public Cpu(Console console) {
         this.console = console;
+    }
+
+    /** Every decoded instruction is reported to the tracer before it runs ({@code null}: none). */
+    public void setTracer(Tracer tracer) {
+        this.tracer = tracer;
     }
 
     /**
@@ -45,6 +51,10 @@ public final class Cpu {
             operands[i] = memory.readInt(start + 1 + Opcode.OPERAND_BYTES * i);
         }
 
+        if (tracer != null) {
+            tracer.instruction(ctx, start, describe(opcode, operands));
+        }
+
         // eip moves to the next instruction before execution. This is why jumps are
         // relative to the next instruction.
         ctx.setEip(start + opcode.sizeInBytes());
@@ -55,6 +65,16 @@ public final class Cpu {
             ctx.setEip(start);
             throw fault;
         }
+    }
+
+    /** The decoded instruction as text: the opcode decides which numbers are registers and which constants. */
+    private static String describe(Opcode opcode, int[] operands) {
+        StringBuilder text = new StringBuilder(opcode.mnemonic());
+        for (int i = 0; i < operands.length; i++) {
+            text.append(i == 0 ? " " : ", ");
+            text.append(opcode.signature().get(i) == Opcode.Kind.REG ? "r" : "$").append(operands[i]);
+        }
+        return text.toString();
     }
 
     private Trap execute(CpuContext ctx, Opcode opcode, int[] operands) {

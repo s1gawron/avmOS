@@ -82,6 +82,17 @@ class PagerTest {
         assertEquals(3, faults(PageReplacement.CLOCK, 3, 0, 1, 2, 0, 1, 2));
     }
 
+    @Test
+    void aPageFaultSaysWhatItDid() {
+        Pager pager = pager(1, PageReplacement.CLOCK);
+        Pcb process = process(1);
+
+        assertEquals(new Pager.PageIn(0, 0, null, -1, false, false), pager.pageFault(process, 0));
+        pager.unpinAll();
+        // page 0 has no swap copy yet, so it is written; page 1 was never stored, so it is zeros
+        assertEquals(new Pager.PageIn(1, 0, process, 0, true, false), pager.pageFault(process, 1));
+    }
+
     // --- loading ---
 
     @Test

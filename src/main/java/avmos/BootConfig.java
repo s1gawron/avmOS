@@ -19,9 +19,10 @@ import java.util.List;
  *                            the priority inversion problem it solves.
  * @param pageSize  bytes per page and per frame: a power of two from 4 to 65536
  * @param pageReplacement how a victim page is chosen when no frame is free
+ * @param trace     print every instruction and every decision of the OS
  */
 public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int maxCycles, boolean memoryMap,
-                         boolean priorityInheritance, int pageSize, PageReplacement pageReplacement) {
+                         boolean priorityInheritance, int pageSize, PageReplacement pageReplacement, boolean trace) {
 
     /** The spec: "Page size for the page tables can be set to 4 bytes or taken as an input". */
     public static final int DEFAULT_PAGE_SIZE = 4;
@@ -49,7 +50,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         programs = List.copyOf(programs);
     }
 
-    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] <memory bytes> <program1.txt> <program2.txt> ...}. */
+    /** Parses {@code [--dump] [--max-cycles N] [--memory-map] [--no-priority-inheritance] [--page-size N] [--page-replacement fifo|clock] [--trace] <memory bytes> <program1.txt> <program2.txt> ...}. */
     public static BootConfig parse(String[] args) {
         boolean dump = false;
         int maxCycles = 0;
@@ -57,6 +58,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         boolean priorityInheritance = true;
         int pageSize = DEFAULT_PAGE_SIZE;
         PageReplacement pageReplacement = PageReplacement.CLOCK;
+        boolean trace = false;
 
         int first = 0;
         while (first < args.length && args[first].startsWith("--")) {
@@ -64,6 +66,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
             switch (option) {
                 case "--dump" -> dump = true;
                 case "--memory-map" -> memoryMap = true;
+                case "--trace" -> trace = true;
                 case "--no-priority-inheritance" -> priorityInheritance = false;
                 case "--max-cycles" -> {
                     if (first >= args.length) {
@@ -108,7 +111,7 @@ public record BootConfig(int memoryBytes, List<Path> programs, boolean dump, int
         }
 
         return new BootConfig(memoryBytes, programs, dump, maxCycles, memoryMap, priorityInheritance, pageSize,
-                pageReplacement);
+                pageReplacement, trace);
     }
 
     private static int parseNumber(String what, String text) {

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,7 +32,7 @@ class KernelTest {
     }
 
     private static BootConfig config(int memoryBytes, int maxCycles, boolean memoryMap) {
-        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true, 4, PageReplacement.CLOCK);
+        return new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, maxCycles, memoryMap, true, 4, PageReplacement.CLOCK, false);
     }
 
     private Kernel run(int memoryBytes, int maxCycles, boolean memoryMap, Program... programs) {
@@ -40,10 +42,18 @@ class KernelTest {
     }
 
     private Kernel runWithPages(int memoryBytes, int pageSize, Program... programs) {
-        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, true, true, pageSize, PageReplacement.CLOCK);
+        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, true, true, pageSize, PageReplacement.CLOCK, false);
         Kernel kernel = new Kernel(config, console);
         kernel.run(List.of(programs));
         return kernel;
+    }
+
+    /** Runs with --trace and returns only the trace lines of the OS that contain {@code word}. */
+    private List<String> osTrace(int memoryBytes, int pageSize, String word, Program... programs) {
+        BootConfig config = new BootConfig(memoryBytes, List.of(Path.of("unused.txt")), false, 0, false, true, pageSize,
+                PageReplacement.CLOCK, true);
+        new Kernel(config, console).run(List.of(programs));
+        return console.lines().stream().filter(line -> line.contains(" os: ") && line.contains(word)).toList();
     }
 
     private Kernel run(Program... programs) {
@@ -455,6 +465,47 @@ class KernelTest {
                 "[p1] exited after 3 clock cycles, 0 context switches, 0 page faults",
                 "[p1] memory freed: frames 0..3",
                 "memory: free frames 0..16 (16 of 16)"), console.lines());
+    }
+
+    // --- trace ---
+
+    @Test
+    void theTraceShowsEveryPageFaultAndWhatItThrewOut() {
+        // the program of swap.txt: 2 frames of 4096 bytes for 3 pages
+        List<String> faults = osTrace(8192, 4096, "page fault", program("swap",
+                "6 r1, $5000", "6 r2, $7", "9 r1, r2", "5 $9", "12 r1", "35 r3", "11 r3", "27"));
+
+        assertEquals(List.of(
+                "t=4 os: p1 page fault on page 2 -> frame 1, page 1 of p1 out (written to swap), zero-filled",
+                "t=5 os: p1 page fault on page 1 -> frame 1, page 2 of p1 out (written to swap), read from swap",
+                "t=6 os: p1 page fault on page 2 -> frame 1, page 1 of p1 out (clean, not written), read from swap"),
+                faults);
+    }
+
+    @Test
+    void theTraceShowsWhoWaitsForALockAndWhoGetsIt() {
+        List<String> lockLines = osTrace(MEMORY, 4, "lock", locker("a", 1, 12), locker("b", 1, 1));
+
+        assertEquals(List.of(
+                "t=12 os: p2 waits for lock 1 (held by p1)",
+                "t=17 os: p2 gets lock 1"), lockLines);
+    }
+
+    @Test
+    void theTraceShowsPriorityInheritanceStartAndEnd() throws IOException {
+        Path programs = Path.of("src/test/resources/programs");
+        List<String> priorityLines = osTrace(MEMORY, 4, "priority",
+                program("low", Files.readAllLines(programs.resolve("inversion-low.txt")).toArray(String[]::new)),
+                program("medium", Files.readAllLines(programs.resolve("inversion-medium.txt")).toArray(String[]::new)),
+                program("high", Files.readAllLines(programs.resolve("inversion-high.txt")).toArray(String[]::new)));
+
+        assertEquals(List.of(
+                "t=4 os: p1 priority 2",
+                "t=6 os: p2 priority 10",
+                "t=10 os: p3 priority 20",
+                "t=12 os: p1 inherits priority 20", // p3 blocks on the lock p1 holds
+                "t=18 os: p1 priority back to 2"),  // p1 released the lock
+                priorityLines);
     }
 
     // --- scheduling ---
