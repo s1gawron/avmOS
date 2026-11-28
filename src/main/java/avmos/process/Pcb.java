@@ -1,6 +1,7 @@
 package avmos.process;
 
 import avmos.cpu.CpuContext;
+import avmos.memory.Heap;
 import avmos.memory.PageTable;
 
 /**
@@ -19,6 +20,7 @@ public final class Pcb {
     private final String name;
     private final CpuContext context;
     private final PageTable pageTable;
+    private final Heap heap;
     private ProcessState state = ProcessState.READY;
     private int basePriority = DEFAULT_PRIORITY;
     private int priority = DEFAULT_PRIORITY;
@@ -30,9 +32,15 @@ public final class Pcb {
      * @param pageTable which frames of physical memory hold the pages of the process
      */
     public Pcb(String name, CpuContext context, PageTable pageTable) {
+        this(name, context, pageTable, null);
+    }
+
+    /** @param heap the heap of the process, or {@code null} if it has none (the idle process) */
+    public Pcb(String name, CpuContext context, PageTable pageTable, Heap heap) {
         this.name = name;
         this.context = context;
         this.pageTable = pageTable;
+        this.heap = heap;
     }
 
     public int pid() {
@@ -50,6 +58,11 @@ public final class Pcb {
     /** Where the pages of the process are in physical memory. The process itself only sees addresses from 0. */
     public PageTable pageTable() {
         return pageTable;
+    }
+
+    /** The heap of the process, or {@code null}. */
+    public Heap heap() {
+        return heap;
     }
 
     public ProcessState state() {

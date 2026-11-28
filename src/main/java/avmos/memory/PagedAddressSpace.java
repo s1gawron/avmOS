@@ -6,9 +6,9 @@ package avmos.memory;
  * frame of the page, and the byte is at {@code frame * pageSize + offset} in physical memory. The
  * pages of a process can be anywhere in memory and in any order. The process does not notice.
  *
- * <p>Every access is checked against the size of the address space (as base/limit did) and
- * against the page table. Neighbors in a virtual address can be far apart in physical memory, so
- * a 4-byte integer can be split over two frames.
+ * <p>Every access is checked against the size of the address space (as base/limit did) or an
+ * allocated block of the heap, and against the page table. Neighbors in a virtual address can be
+ * far apart in physical memory, so a 4-byte integer can be split over two frames.
  */
 public final class PagedAddressSpace implements AddressSpace {
 
@@ -16,12 +16,19 @@ public final class PagedAddressSpace implements AddressSpace {
     private final PageTable table;
     private final int pageSize;
     private final int size;
+    private final Heap heap;
+
+    /** An address space without a heap. */
+    public PagedAddressSpace(PhysicalMemory memory, PageTable table, int pageSize, int size) {
+        this(memory, table, pageSize, size, null);
+    }
 
     /**
      * @param size the bytes the process owns: addresses 0 to size - 1. The last page may have
      *             bytes after that, which the process may not use.
+     * @param heap  the heap after the stack, or {@code null}. An allocated block may also be used.
      */
-    public PagedAddressSpace(PhysicalMemory memory, PageTable table, int pageSize, int size) {
+    public PagedAddressSpace(PhysicalMemory memory, PageTable table, int pageSize, int size, Heap heap) {
         if (pageSize <= 0) {
             throw new IllegalArgumentException("page size must be positive, got " + pageSize);
         }
@@ -33,6 +40,7 @@ public final class PagedAddressSpace implements AddressSpace {
         this.table = table;
         this.pageSize = pageSize;
         this.size = size;
+        this.heap = heap;
     }
 
     @Override
@@ -72,7 +80,10 @@ public final class PagedAddressSpace implements AddressSpace {
     /** The physical address of each byte, or a fault that names the virtual address. */
     private int[] translate(int address, int length) {
         // long arithmetic: address + length must not wrap around for addresses near 2^31
-        if (address < 0 || (long) address + length > size) {
+        boolean owned = address >= 0 && (long) address + length <= size
+                || heap != null && heap.contains(address, length);
+        if (!owned) {
+            // also a block that was freed: the page may still be mapped, but the process does not own it
             throw new MemoryFault("invalid memory access at address " + address);
         }
         int[] physical = new int[length];

@@ -122,4 +122,35 @@ class PagedAddressSpaceTest {
         assertThrows(IllegalArgumentException.class, () -> new PagedAddressSpace(physical, table, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new PagedAddressSpace(physical, table, 4, -1));
     }
+
+    // --- the heap ---
+
+    @Test
+    void anAllocatedHeapBlockCanBeUsedButTheGapsAroundItCannot() {
+        // 16 frames of 4 bytes. The base region is 8 bytes (pages 0, 1); the heap starts at 8.
+        PageTable pages = table(5, 2, 9, 3);
+        Heap heap = new Heap(8);
+        heap.allocate(4); // 8..12, page 2
+        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap);
+
+        withHeap.writeInt(8, 0x01020304);
+        assertEquals(0x01020304, withHeap.readInt(8));
+        assertEquals(0x04, physical.readByte(9 * 4)); // page 2 is in frame 9
+
+        assertThrows(MemoryFault.class, () -> withHeap.readByte(12)); // page 3 is mapped, but no block is there
+        assertThrows(MemoryFault.class, () -> withHeap.readInt(10)); // half in the block, half not
+    }
+
+    @Test
+    void aFreedBlockCannotBeUsedEvenIfItsPageIsStillMapped() {
+        PageTable pages = table(5, 2, 9);
+        Heap heap = new Heap(8);
+        int block = heap.allocate(4).orElseThrow().start();
+        AddressSpace withHeap = new PagedAddressSpace(physical, pages, 4, 8, heap);
+
+        heap.free(block);
+
+        MemoryFault fault = assertThrows(MemoryFault.class, () -> withHeap.readInt(block));
+        assertEquals("invalid memory access at address 8", fault.getMessage());
+    }
 }

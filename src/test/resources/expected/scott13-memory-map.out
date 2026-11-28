@@ -1,0 +1,12 @@
+[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)
+[p1] loaded: 8343 bytes (151 code + 4096 data + 4096 stack) in 2086 pages of 4 bytes, frames 0..2086
+memory: free frames 2086..16384 (14298 of 16384)
+[p1] alloc 4 bytes: 8344..8348 (4 bytes), new frames 2086..2087
+[p1] alloc 33 bytes: 8348..8384 (36 bytes), new frames 2087..2096
+[p1] free 8344..8348, frames given back 2086..2087
+[p1] alloc 17 bytes: 8384..8404 (20 bytes), new frames 2086..2087, 2096..2100
+[p1] free 8348..8384, frames given back 2087..2096
+[p1] free 8384..8404, frames given back 2086..2087, 2096..2100
+[p1] exited after 19 clock cycles, 0 context switches, 0 page faults
+[p1] memory freed: frames 0..2086
+memory: free frames 0..16384 (16384 of 16384)

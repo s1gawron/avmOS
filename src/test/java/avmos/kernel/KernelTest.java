@@ -292,6 +292,82 @@ class KernelTest {
                 + "1 code + 4096 data + 4096 stack; free: 2 pages)", console.lines().get(1));
     }
 
+    // --- the heap ---
+
+    @Test
+    void aBlockThatIsNeverFreedIsGivenBackWhenTheProcessEnds() {
+        Kernel kernel = run(program("leaky", "6 r1, $40", "22 r1, r2", "27"));
+
+        assertEquals(List.of("[p1] exited after 3 clock cycles, 0 context switches, 0 page faults"), console.lines());
+        assertEquals(MEMORY, kernel.freeMemoryBytes());
+        assertEquals(0, kernel.processCount());
+    }
+
+    @Test
+    void allocOfZeroOrLessBytesFailsWithZero() {
+        run(program("a", "6 r2, $5", "6 r1, $0", "22 r1, r2", "11 r2", "6 r2, $5", "6 r1, $-8", "22 r1, r2", "11 r2",
+                "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 0",
+                "[p1] r2 = 0",
+                "[p1] exited after 9 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void aFailedAllocTakesNothingSoTheNextOneStartsAtTheBeginningOfTheHeap() {
+        // 47 bytes of code: the heap starts at 8240. 100000 bytes need 25000 frames, only 2036 are free.
+        run(program("a", "6 r1, $100000", "22 r1, r2", "11 r2", "6 r1, $8", "22 r1, r3", "11 r3", "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 0",
+                "[p1] r3 = 8240",
+                "[p1] exited after 7 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void freeingSomethingThatIsNotABlockIsIgnored() {
+        // 52 bytes of code: 8244 bytes in 2061 pages; the heap starts at 8244
+        runWithPages(MEMORY, 4, program("a",
+                "6 r1, $8", "22 r1, r2", "7 r3, r2", "2 r3, $4", "28 r3", "28 r2", "28 r2", "27"));
+
+        assertEquals(List.of(
+                "[p0] idle loaded in OS memory (42 code + 4096 data + 4096 stack)",
+                "[p1] loaded: 8244 bytes (52 code + 4096 data + 4096 stack) in 2061 pages of 4 bytes, frames 0..2061",
+                "memory: free frames 2061..16384 (14323 of 16384)",
+                "[p1] alloc 8 bytes: 8244..8252 (8 bytes), new frames 2061..2063",
+                "[p1] free 8248: not an allocated block, ignored",
+                "[p1] free 8244..8252, frames given back 2061..2063",
+                "[p1] free 8244: not an allocated block, ignored",
+                "[p1] exited after 8 clock cycles, 0 context switches, 0 page faults",
+                "[p1] memory freed: frames 0..2061",
+                "memory: free frames 0..16384 (16384 of 16384)"), console.lines());
+    }
+
+    @Test
+    void everyProcessHasItsOwnHeapAtTheSameVirtualAddress() {
+        // 24 bytes of code: both heaps start at 8216, in different frames
+        run(program("a", "6 r1, $8", "22 r1, r2", "11 r2", "27"),
+                program("b", "6 r1, $8", "22 r1, r2", "11 r2", "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 8216",
+                "[p1] exited after 4 clock cycles, 0 context switches, 0 page faults",
+                "[p2] r2 = 8216",
+                "[p2] exited after 4 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
+    @Test
+    void blocksAreRoundedUpToWords() {
+        // 38 bytes of code: the stack ends at 8230, the heap starts at 8232
+        run(program("a", "6 r1, $1", "22 r1, r2", "22 r1, r3", "11 r2", "11 r3", "27"));
+
+        assertEquals(List.of(
+                "[p1] r2 = 8232",
+                "[p1] r3 = 8236",
+                "[p1] exited after 6 clock cycles, 0 context switches, 0 page faults"), console.lines());
+    }
+
     // --- scheduling ---
 
     /** A program that prints r8 (its pid) {@code prints} times and then exits. */

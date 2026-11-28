@@ -49,7 +49,7 @@ class GoldenOutputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03"})
+    @ValueSource(strings = {"scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07", "idle-n", "prog03", "scott13"})
     void sampleProgramsMatchTheExpectedFile(String name) throws IOException {
         assertGolden(SAMPLES, name, 0);
     }
@@ -59,11 +59,11 @@ class GoldenOutputTest {
         List<Arguments> cases = new ArrayList<>();
         for (int pageSize : new int[]{4, 64, 4096}) {
             for (String sample : List.of("scott01", "scott02", "scott03", "scott04", "scott05", "scott06", "scott07",
-                    "idle-n", "prog03")) {
+                    "idle-n", "prog03", "scott13")) {
                 cases.add(Arguments.of(SAMPLES, sample, pageSize));
             }
             for (String program : List.of("layout", "memory", "segfault", "recursion", "overflow", "underflow",
-                    "sleep-forever")) {
+                    "sleep-forever", "heap", "use-after-free")) {
                 cases.add(Arguments.of(TEST_PROGRAMS, program, pageSize));
             }
         }
@@ -109,6 +109,11 @@ class GoldenOutputTest {
             TEST_PROGRAMS.resolve("inversion-low.txt"),
             TEST_PROGRAMS.resolve("inversion-medium.txt"),
             TEST_PROGRAMS.resolve("inversion-high.txt"));
+
+    @Test
+    void theMemoryMapShowsTheHeapGrowAndShrink() throws IOException {
+        assertGoldenRun("scott13-memory-map", true, "scott13");
+    }
 
     @Test
     void aWaiterBlocksUntilTheEventIsSignaled() throws IOException {
@@ -161,7 +166,7 @@ class GoldenOutputTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"layout", "memory", "segfault", "recursion", "overflow", "underflow", "sleep-forever"})
+    @ValueSource(strings = {"layout", "memory", "segfault", "recursion", "overflow", "underflow", "sleep-forever", "heap", "use-after-free"})
     void testProgramsMatchTheExpectedFile(String name) throws IOException {
         assertGolden(TEST_PROGRAMS, name, 0);
     }

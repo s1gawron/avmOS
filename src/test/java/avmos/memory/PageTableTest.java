@@ -41,12 +41,39 @@ class PageTableTest {
     }
 
     @Test
-    void aPageOutsideTheTableIsNotPresentAndCannotBeMapped() {
+    void aPageOutsideTheTableIsNotPresent() {
         PageTable table = new PageTable(2);
 
         assertEquals(PageTable.NOT_PRESENT, table.frameOf(2));
         assertEquals(PageTable.NOT_PRESENT, table.frameOf(-1));
-        assertThrows(IllegalArgumentException.class, () -> table.map(2, 0));
+    }
+
+    @Test
+    void theTableGrowsWhenAPageAfterItsEndIsMapped() {
+        PageTable table = new PageTable(2);
+
+        table.map(5, 7);
+
+        assertEquals(6, table.pageCount());
+        assertEquals(7, table.frameOf(5));
+        assertEquals(PageTable.NOT_PRESENT, table.frameOf(3)); // the pages in between are not present
+    }
+
+    @Test
+    void unmapTakesAPageOutAndReturnsItsFrame() {
+        PageTable table = new PageTable(3);
+        table.map(1, 9);
+
+        assertEquals(9, table.unmap(1));
+        assertEquals(PageTable.NOT_PRESENT, table.frameOf(1));
+        assertEquals(PageTable.NOT_PRESENT, table.unmap(1));
+        assertEquals(PageTable.NOT_PRESENT, table.unmap(50));
+    }
+
+    @Test
+    void negativePagesFramesAndSizesAreErrors() {
+        PageTable table = new PageTable(2);
+
         assertThrows(IllegalArgumentException.class, () -> table.map(-1, 0));
         assertThrows(IllegalArgumentException.class, () -> table.map(0, -1));
         assertThrows(IllegalArgumentException.class, () -> new PageTable(-1));

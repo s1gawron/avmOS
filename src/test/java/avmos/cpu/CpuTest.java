@@ -155,6 +155,26 @@ class CpuTest {
     }
 
     @Test
+    void allocAndFreeMemoryAreRequestsToTheOs() {
+        load("6 r1, $33", "22 r1, r5", "28 r5");
+
+        cpu.step(ctx);
+
+        assertEquals(new Trap.Alloc(33, 5), cpu.step(ctx)); // the OS puts the address into r5
+        assertEquals(new Trap.FreeMemory(0), cpu.step(ctx)); // r5 is still 0: only the OS sets it
+    }
+
+    @Test
+    void allocWithABadResultRegisterFaultsBeforeTheOsDoesAnything() {
+        memory.write(0, new byte[]{22, 1, 0, 0, 0, 11, 0, 0, 0}); // alloc r1, r11
+
+        Fault fault = assertThrows(Fault.class, () -> cpu.step(ctx));
+
+        assertEquals("invalid register r11", fault.getMessage());
+        assertEquals(0, ctx.eip());
+    }
+
+    @Test
     void setPriorityPassesAnyValueAndTheOsDecides() {
         load("6 r1, $-3", "26 r1");
 
@@ -183,11 +203,11 @@ class CpuTest {
 
     @Test
     void anInstructionThatIsNotImplementedYetFaults() {
-        load("22 r1, r2"); // alloc: comes with the heap
+        load("29 r1, r2"); // mapsharedmem: comes with shared memory
 
         Fault fault = assertThrows(Fault.class, () -> cpu.step(ctx));
 
-        assertEquals("opcode alloc is not implemented yet", fault.getMessage());
+        assertEquals("opcode mapsharedmem is not implemented yet", fault.getMessage());
         assertEquals(0, ctx.eip()); // a fault during execution also reports the faulting instruction
     }
 

@@ -37,4 +37,12 @@ public sealed interface Trap {
     /** The program waits until one of the OS events is signaled (WaitEvent). */
     record WaitEvent(int event) implements Trap {
     }
+
+    /** The program wants a block of {@code size} bytes; its address (or 0) goes into {@code register} (Alloc). */
+    record Alloc(int size, int register) implements Trap {
+    }
+
+    /** The program gives back the block that starts at {@code address} (FreeMemory). */
+    record FreeMemory(int address) implements Trap {
+    }
 }

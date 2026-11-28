@@ -125,6 +125,13 @@ public final class Cpu {
             case WAITEVENT -> {
                 return new Trap.WaitEvent(ctx.get(operands[0]));
             }
+            case ALLOC -> {
+                ctx.get(operands[1]); // rejects a bad result register before the OS does anything
+                return new Trap.Alloc(ctx.get(operands[0]), operands[1]);
+            }
+            case FREEMEMORY -> {
+                return new Trap.FreeMemory(ctx.get(operands[0]));
+            }
             case EXIT -> {
                 return new Trap.Exit();
             }

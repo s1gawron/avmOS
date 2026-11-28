@@ -11,6 +11,8 @@ import avmos.cpu.Trap;
 import avmos.io.Console;
 import avmos.memory.AddressSpace;
 import avmos.memory.FrameAllocator;
+import avmos.memory.Heap;
+import avmos.memory.MemoryBlock;
 import avmos.memory.PageTable;
 import avmos.memory.PagedAddressSpace;
 import avmos.memory.PhysicalMemory;
@@ -157,6 +159,12 @@ public final class Kernel {
                 }
                 if (trap instanceof Trap.WaitEvent request && waitEvent(process, request.event())) {
                     return TurnEnd.WAITING;
+                }
+                if (trap instanceof Trap.Alloc request) {
+                    context.set(request.register(), allocate(process, request.size()));
+                }
+                if (trap instanceof Trap.FreeMemory request) {
+                    freeMemory(process, request.address());
                 }
                 if (trap instanceof Trap.SignalEvent request && process != idle) {
                     // every waiter becomes ready; one that is more important takes the CPU below
@@ -441,16 +449,121 @@ public final class Kernel {
             // Freed frames still hold the bytes of their last owner. A new process must start clean.
             memory.clear(frame * config.pageSize(), config.pageSize());
         }
-        PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size());
+        Heap heap = new Heap(layout.size());
+        PagedAddressSpace space = new PagedAddressSpace(memory, table, config.pageSize(), layout.size(), heap);
         copyCode(program, space);
 
         CpuContext context = newContext(pid, space, layout);
-        Pcb process = new Pcb(program.name(), context, table);
+        Pcb process = new Pcb(program.name(), context, table, heap);
         processes.add(process);
         scheduler.add(process);
         if (config.memoryMap()) {
             console.println("[p" + pid + "] loaded: " + layout.size() + " bytes (" + describe(layout) + ") in "
                     + pages + " pages of " + config.pageSize() + " bytes, frames " + FrameAllocator.describe(table.frames()));
+        }
+    }
+
+    /**
+     * Alloc: takes a block from the heap of the process and puts a frame under every page of the
+     * block that has none yet. The new block is cleared. If the size is 0 or less, or there are
+     * not enough free frames, nothing is taken.
+     *
+     * @return the address of the block, or 0 if it failed
+     */
+    private int allocate(Pcb process, int size) {
+        Heap heap = process.heap();
+        Optional<MemoryBlock> block = heap == null ? Optional.empty() : heap.allocate(size);
+        if (block.isEmpty()) {
+            mapLine(process, "alloc " + size + " bytes failed");
+            return 0;
+        }
+        List<Integer> newFrames = mapPages(process, block.get());
+        if (newFrames == null) {
+            heap.free(block.get().start());
+            mapLine(process, "alloc " + size + " bytes failed (not enough free frames)");
+            return 0;
+        }
+        // memory handed to a process is always clear, also when its page was already mapped
+        process.context().memory().clear(block.get().start(), block.get().size());
+        mapLine(process, "alloc " + size + " bytes: " + block.get() + " (" + block.get().size() + " bytes), new frames "
+                + describeFrames(newFrames));
+        return block.get().start();
+    }
+
+    /**
+     * FreeMemory: gives the block back to the heap. Every page that no longer holds any part of
+     * the process (its code, data and stack, or another block) leaves the page table, and its frame
+     * becomes free. An address that is not the start of a block is ignored, like an invalid lock
+     * number in the spec. That also covers freeing a block twice.
+     */
+    private void freeMemory(Pcb process, int address) {
+        Heap heap = process.heap();
+        Optional<MemoryBlock> block = heap == null ? Optional.empty() : heap.free(address);
+        if (block.isEmpty()) {
+            mapLine(process, "free " + address + ": not an allocated block, ignored");
+            return;
+        }
+        List<Integer> freed = new ArrayList<>();
+        for (int page = firstPage(block.get()); page <= lastPage(block.get()); page++) {
+            if (!pageInUse(process, page)) {
+                int frame = process.pageTable().unmap(page);
+                if (frame != PageTable.NOT_PRESENT) {
+                    freed.add(frame);
+                }
+            }
+        }
+        frames.free(freed);
+        mapLine(process, "free " + block.get() + ", frames given back " + describeFrames(freed));
+    }
+
+    /**
+     * Puts a new, cleared frame under every page of the block that has none. All or nothing.
+     *
+     * @return the new frames, or {@code null} if there are not enough free frames
+     */
+    private List<Integer> mapPages(Pcb process, MemoryBlock block) {
+        PageTable table = process.pageTable();
+        List<Integer> missing = new ArrayList<>();
+        for (int page = firstPage(block); page <= lastPage(block); page++) {
+            if (table.frameOf(page) == PageTable.NOT_PRESENT) {
+                missing.add(page);
+            }
+        }
+        Optional<List<Integer>> taken = frames.allocate(missing.size());
+        if (taken.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < missing.size(); i++) {
+            int frame = taken.get().get(i);
+            table.map(missing.get(i), frame);
+            memory.clear(frame * config.pageSize(), config.pageSize());
+        }
+        return taken.get();
+    }
+
+    /** Does the page hold any byte the process still owns: its code, data and stack, or a heap block? */
+    private boolean pageInUse(Pcb process, int page) {
+        long from = (long) page * config.pageSize();
+        long to = from + config.pageSize();
+        return from < process.context().memory().size() || process.heap().overlaps(from, to);
+    }
+
+    private int firstPage(MemoryBlock block) {
+        return block.start() / config.pageSize();
+    }
+
+    private int lastPage(MemoryBlock block) {
+        return (block.end() - 1) / config.pageSize();
+    }
+
+    private static String describeFrames(List<Integer> list) {
+        return list.isEmpty() ? "none" : FrameAllocator.describe(list);
+    }
+
+    /** A line of the memory map, printed only with --memory-map. */
+    private void mapLine(Pcb process, String text) {
+        if (config.memoryMap()) {
+            console.println("[p" + process.pid() + "] " + text);
         }
     }
 

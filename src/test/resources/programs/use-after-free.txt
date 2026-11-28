@@ -1,0 +1,6 @@
+;Reading a block after it was freed. The code is 29 bytes, so the heap starts at 8224.
+6	r1, $8		;r1 = 8
+22	r1, r2		;r2 = a new block of 8 bytes
+28	r2		;free it
+12	r2		;read the freed block: invalid memory access
+27			;exit (never reached)
